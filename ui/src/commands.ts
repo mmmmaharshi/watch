@@ -59,6 +59,10 @@ export const lookupEngineLayer = (deps: LookupDeps) =>
 export class RunLookup extends Command.Service<RunLookup>()("watch/RunLookup", {
   args: { generation: Schema.Number, event: LookupCommand },
   success: WatchMessage,
+  // A newer lookup interrupts a flight in progress: the cut run delivers
+  // nothing, so a slow reply can never land after a fresh one. The update's
+  // generation check stays as the backstop for runs issued while pending.
+  mode: "switch",
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
