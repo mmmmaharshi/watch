@@ -1,37 +1,36 @@
 import { json } from "./http";
 
 // The edge answers 429 past this.
-const MAX_TRACKED_IPS = 10_000;
+export const MAX_TRACKED_IPS = 10_000;
 
 export function createRateLimiter(
   windowMs: number,
   maxAttempts: number,
   now: () => number = Date.now,
 ) {
-  const attempts = new Map<string, { count: number; expires: number }>();
+  // GCRA: one number per address, O(1) per check, no sweep.
+  const tat = new Map<string, number>();
+  const emissionInterval = windowMs / maxAttempts;
 
   return function isLimited(ip: string): boolean {
     const at = now();
-    const entry = attempts.get(ip);
-    if (!entry || entry.expires < at) {
-      if (attempts.size >= MAX_TRACKED_IPS) {
-        for (const [key, e] of attempts) {
-          if (e.expires < at) {
-            attempts.delete(key);
-          }
-        }
-        if (attempts.size >= MAX_TRACKED_IPS) {
-          const oldest = attempts.keys().next().value;
-          if (oldest !== undefined) {
-            attempts.delete(oldest);
-          }
-        }
-      }
-      attempts.set(ip, { count: 1, expires: at + windowMs });
-      return false;
+    let arrival = tat.get(ip);
+    if (arrival !== undefined && arrival < at) {
+      tat.delete(ip);
+      arrival = undefined;
     }
-    entry.count++;
-    return entry.count > maxAttempts;
+    const theoretical = Math.max(at, arrival ?? at) + emissionInterval;
+    if (theoretical - at > windowMs) {
+      return true;
+    }
+    if (arrival === undefined && tat.size >= MAX_TRACKED_IPS) {
+      const oldest = tat.keys().next().value;
+      if (oldest !== undefined) {
+        tat.delete(oldest);
+      }
+    }
+    tat.set(ip, theoretical);
+    return false;
   };
 }
 

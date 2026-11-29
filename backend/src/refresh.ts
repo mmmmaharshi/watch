@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Schedule, Schema } from "effect";
+import { Clock, Duration, Effect, Option, Random, Schedule, Schema } from "effect";
 import {
   BOGUS_ID,
   PROBE_ID,
@@ -47,16 +47,23 @@ export interface RefreshOutcome {
   readonly skipped: ReadonlyArray<string>;
 }
 
-// Three attempts with 1s then 2s backoff: a transient blip must not mark
-// a host dead. A non-ok answer stays data (no retry); only a network
-// failure retries.
-export const probeRetrySchedule = Schedule.max([
-  Schedule.exponential("1 second"),
-  Schedule.recurs(2),
-]);
+// Full-jitter backoff: delay = random * min(20s, base * 2^attempt).
+// Capped at 2 retries: a transient blip must not mark a host dead, but a
+// dead host must not stall the cron either.
+const fullJitter = (base: Duration.Input) =>
+  Schedule.exponential(base).pipe(
+    Schedule.modifyDelay(({ duration }) =>
+      Random.next.pipe(
+        Effect.map((pick) => Duration.millis(pick * Math.min(20_000, Duration.toMillis(duration)))),
+      ),
+    ),
+  );
 
-// The plain-HTTP probe used by both the Bun script and the Worker: a non-ok
-// answer is data, a network failure is an error.
+export const probeRetrySchedule = Schedule.max([fullJitter("50 millis"), Schedule.recurs(2)]);
+
+// The plain-HTTP probe used by both the Bun script and the Worker. Only
+// transient failures retry: network errors plus HTTP 429/5xx. Any other
+// status, including 4xx and 304, is data and never retries.
 export const fetchProbe =
   (
     timeoutMs: number,
@@ -69,7 +76,16 @@ export const fetchProbe =
         return { status: response.status, body: await response.text() };
       },
       catch: (cause) => cause,
-    }).pipe(Effect.retry(schedule));
+    }).pipe(
+      Effect.flatMap((res) =>
+        res.status === 429 || (res.status >= 500 && res.status <= 599)
+          ? // shortcut: fixed 1s throttle pause, not exponential; use a
+            // full-jitter 1s-base schedule here if 429 storms persist.
+            Effect.sleep("1 second").pipe(Effect.andThen(Effect.fail(res)))
+          : Effect.succeed(res),
+      ),
+      Effect.retry(schedule),
+    );
 
 const probeEmbed = (deps: RefreshDeps, provider: Provider, id: string) =>
   deps.probe(buildEmbedUrl(provider, "movie", id));
@@ -81,6 +97,10 @@ const isVidSrcAlive = (deps: RefreshDeps, origin: string) =>
       { name: new URL(origin).host, baseUrl: origin },
       PROBE_ID,
     );
+    // A 304 means the cached copy is still good: healthy, no body to parse.
+    if (embed.status === 304) {
+      return true;
+    }
     if (!embed.body || !hasPlayerApi(embed.body)) {
       return false;
     }
@@ -136,6 +156,10 @@ export const runRefresh = (deps: RefreshDeps): Effect.Effect<RefreshOutcome, Ref
         Effect.gen(function* () {
           const provider = spec.provider;
           const valid = yield* probeEmbed(deps, provider, PROBE_ID);
+          // A 304 means the cached copy is still good: healthy, no body to parse.
+          if (valid.status === 304) {
+            return { provider, ok: true };
+          }
           if (provider.name !== VIDLINK.name) {
             return { provider, ok: isAlive(provider, valid) };
           }

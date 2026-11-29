@@ -364,4 +364,49 @@ describe("Metadata", () => {
       assert.strictEqual(cinemetaCalls, 4);
     }).pipe(Effect.provide(withStub(getText)));
   });
+
+  it.effect("a stale answer returns while upstream fails, then expires", () => {
+    let failUpstream = false;
+    const getText: HttpShape["getText"] = (url) => (failUpstream ? transient(url) : json(MATRIX));
+    return Effect.gen(function* () {
+      const metadata = yield* Metadata;
+      const first = yield* metadata.resolve("tt0133093");
+      failUpstream = true;
+      yield* TestClock.adjust(Duration.millis(61_000));
+      // Past the fresh minute but inside the stale hour: the cached answer
+      // returns even though every upstream call now fails. The daemon refresh
+      // fails transiently behind it without clobbering the entry.
+      const second = yield* metadata.resolve("tt0133093");
+      assert.deepStrictEqual(second, first);
+      yield* TestClock.adjust(Duration.hours(1));
+      // Past the stale hour the entry is gone, so the lookup retries upstream.
+      const third = yield* metadata.resolve("tt0133093").pipe(Effect.flip);
+      assertInstanceOf(third, MetadataMissing);
+    }).pipe(Effect.provide(withStub(getText)));
+  });
+
+  it.effect("a verified miss is cached for three minutes", () => {
+    let cinemetaCalls = 0;
+    const getText: HttpShape["getText"] = (url) => {
+      if (url.includes("cinemeta")) {
+        cinemetaCalls++;
+      }
+      return notFound(url);
+    };
+    return Effect.gen(function* () {
+      const metadata = yield* Metadata;
+      const first = yield* metadata.resolve("tt9999999").pipe(Effect.flip);
+      assertInstanceOf(first, MetadataMissing);
+      yield* TestClock.adjust(Duration.millis(179_000));
+      const second = yield* metadata.resolve("tt9999999").pipe(Effect.flip);
+      assertInstanceOf(second, MetadataMissing);
+      // Still inside the miss window: one call per kind on the first resolve.
+      assert.strictEqual(cinemetaCalls, 2);
+      yield* TestClock.adjust(Duration.millis(2000));
+      const third = yield* metadata.resolve("tt9999999").pipe(Effect.flip);
+      assertInstanceOf(third, MetadataMissing);
+      // Past 180 s the miss is forgotten and the lookup retries.
+      assert.strictEqual(cinemetaCalls, 4);
+    }).pipe(Effect.provide(withStub(getText)));
+  });
 });

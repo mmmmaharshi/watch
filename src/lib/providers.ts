@@ -137,6 +137,43 @@ export function originIfHttps(url: string): string | null {
   }
 }
 
+// Sync indexOf loop so parsers run in Bun and Workers alike; regex stays as fallback.
+// shortcut: sync loop only; upgrade to async HTMLRewriter transform when a caller can await it.
+
+const DATA_VAL_NEEDLE = 'data-val="';
+
+// Index ranges only, no slice of the section: the only copies are the short
+// attr values. Returns null when a quote never closes (irregular markup).
+function collectDataVals(html: string, start: number, end: number): Array<string> | null {
+  const origins: Array<string> = [];
+  let pos = start;
+  for (;;) {
+    pos = html.indexOf(DATA_VAL_NEEDLE, pos);
+    if (pos === -1 || pos >= end) {
+      return origins;
+    }
+    const valueStart = pos + DATA_VAL_NEEDLE.length;
+    const valueEnd = html.indexOf('"', valueStart);
+    if (valueEnd === -1 || valueEnd > end) {
+      return null;
+    }
+    const origin = originIfHttps(html.slice(valueStart, valueEnd));
+    if (origin !== null) {
+      origins.push(origin);
+    }
+    pos = valueEnd + 1;
+  }
+}
+
+function parseActiveDomainsFallback(html: string, start: number, end: number): Array<string> {
+  const section = html.slice(start, end === -1 ? undefined : end);
+  const urls = [...section.matchAll(/data-val="([^"]+)"/g)].flatMap((match) => {
+    const origin = originIfHttps(match[1] ?? "");
+    return origin ? [origin] : [];
+  });
+  return [...new Set(urls)];
+}
+
 // Active domains sit in the #domains section, each row carrying its URL in a
 // data-val copy button; the #old section lists retired hosts.
 export function parseActiveDomains(html: string): Array<string> {
@@ -144,13 +181,13 @@ export function parseActiveDomains(html: string): Array<string> {
   if (start === -1) {
     return [];
   }
-  const end = html.indexOf('id="old"', start);
-  const section = html.slice(start, end === -1 ? undefined : end);
-  const urls = [...section.matchAll(/data-val="([^"]+)"/g)].flatMap((match) => {
-    const origin = originIfHttps(match[1] ?? "");
-    return origin ? [origin] : [];
-  });
-  return [...new Set(urls)];
+  const rawEnd = html.indexOf('id="old"', start);
+  const end = rawEnd === -1 ? html.length : rawEnd;
+  const fast = collectDataVals(html, start, end);
+  if (fast !== null) {
+    return [...new Set(fast)];
+  }
+  return parseActiveDomainsFallback(html, start, rawEnd);
 }
 
 export function buildEmbedUrl(provider: Provider, type: ContentType, id: string): string {
@@ -161,12 +198,57 @@ export function buildEmbedUrl(provider: Provider, type: ContentType, id: string)
 // link carries no path, which drops the support and Discord links beside it.
 export const VIDFAST_DIRECTORY_URL = "https://vidfast.domains/";
 
-export function parseMirrorOrigins(html: string): Array<string> {
+function parseMirrorOriginsFallback(html: string): Array<string> {
   const urls = [...html.matchAll(/href="(https:\/\/[^"/]+)\/?"/g)].flatMap((match) => {
     const origin = originIfHttps(match[1] ?? "");
     return origin ? [origin] : [];
   });
   return [...new Set(urls)];
+}
+
+const ANCHOR_NEEDLE = "<a";
+const HREF_NEEDLE = 'href="';
+
+// Fast path walks anchors with indexOf, so no match-all array is allocated.
+// A bare-origin link keeps its origin only when the value is the origin with
+// at most one trailing slash, which drops support and Discord links with paths.
+function collectMirrorOrigins(html: string): Array<string> | null {
+  const origins: Array<string> = [];
+  let pos = 0;
+  for (;;) {
+    pos = html.indexOf(ANCHOR_NEEDLE, pos);
+    if (pos === -1) {
+      return origins;
+    }
+    const tagEnd = html.indexOf(">", pos);
+    if (tagEnd === -1) {
+      return null;
+    }
+    const hrefPos = html.indexOf(HREF_NEEDLE, pos);
+    if (hrefPos === -1 || hrefPos > tagEnd) {
+      pos = tagEnd + 1;
+      continue;
+    }
+    const valueStart = hrefPos + HREF_NEEDLE.length;
+    const valueEnd = html.indexOf('"', valueStart);
+    if (valueEnd === -1 || valueEnd > tagEnd) {
+      return null;
+    }
+    const value = html.slice(valueStart, valueEnd);
+    const origin = originIfHttps(value);
+    if (origin !== null && (value === origin || value === `${origin}/`)) {
+      origins.push(origin);
+    }
+    pos = valueEnd + 1;
+  }
+}
+
+export function parseMirrorOrigins(html: string): Array<string> {
+  const fast = collectMirrorOrigins(html);
+  if (fast !== null) {
+    return [...new Set(fast)];
+  }
+  return parseMirrorOriginsFallback(html);
 }
 
 // One static provider and, when it publishes one, the page that lists its live

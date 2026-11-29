@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { VIDFAST, VIDLINK, VIDZEE } from "./providers";
+import { VIDFAST, VIDLINK, VIDZEE, parseActiveDomains, parseMirrorOrigins } from "./providers";
 import { buildProvidersJson, hasPlayerApi, hasSignedSrc, isAlive } from "./provider-probes";
 
 // Each test pins one probe signal from research/probe-26.md. A plain HTTP 200
@@ -56,6 +56,23 @@ test("output keeps one entry per origin and skips bad entries", () => {
     updatedAt: at,
     providers: [vidsrc],
   });
+});
+
+test("indexOf fast path keeps sample output, drops insecure, dedupes", () => {
+  const html =
+    '<section id="domains">' +
+    '<button data-val="https://a.test">copy</button>' +
+    '<button data-val="https://a.test/">copy</button>' +
+    '<button data-val="http://insecure.test">copy</button>' +
+    '<button data-val="not a url">copy</button></section>' +
+    '<section id="old"><button data-val="https://retired.test">copy</button></section>';
+  expect(parseActiveDomains(html)).toEqual(["https://a.test"]);
+
+  const mirrors =
+    '<a href="https://a.test/">a</a><a href="https://b.test">b</a>' +
+    '<a href="https://a.test/">dupe</a><a href="http://insecure.test/">x</a>' +
+    '<a href="https://discord.gg/x">chat</a>';
+  expect(parseMirrorOrigins(mirrors)).toEqual(["https://a.test", "https://b.test"]);
 });
 
 test("empty probe results build an empty list (refresh refuses to write it)", () => {

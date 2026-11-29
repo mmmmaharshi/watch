@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Layer, Option, Schema } from "effect";
+import { Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect";
 import { CINEMETA_HOST, TVMAZE_HOST } from "../../src/consts";
 import { isImdbId } from "../../src/lib/parse-input";
 import type { ContentType, Mutable } from "../../src/lib/types";
@@ -23,6 +23,11 @@ const TitleMeta = Schema.Struct({
 export type TitleMeta = typeof TitleMeta.Type;
 
 const CachedMeta = Schema.fromJsonString(TitleMeta);
+
+// Stale-while-revalidate envelope: the entry outlives its freshness so a
+// slow upstream never blocks a resolve.
+const StoredMeta = Schema.Struct({ meta: TitleMeta, storedAt: Schema.Number });
+const CachedStored = Schema.fromJsonString(StoredMeta);
 
 // Upstream bodies are untrusted, so only the fields we read are declared.
 const CinemetaBody = Schema.Struct({
@@ -54,7 +59,9 @@ export interface MetadataShape {
 
 const REQUEST_TIMEOUT_MS = 5000;
 const WIKIDATA_TYPE_MS = 2000;
-const CACHE_TTL_MS = 60_000;
+const FRESH_TTL_MS = 60_000;
+const STALE_TTL_MS = 3_600_000;
+const MISS_TTL_MS = 180_000;
 
 // P31 is the item class. Film (Q11424) and series (Q5398426) items often sit
 // under a subclass — miniseries, anime series — so the P279* walk is required.
@@ -164,33 +171,44 @@ export class Metadata extends Context.Service<Metadata, MetadataShape>()("watch/
       // A declared type is the caller's strongest signal, so the preferred
       // record wins as soon as it proves itself. A record that lists episodes
       // outranks a stub even against the hint; with neither proof, Wikidata
-      // decides before a stub can name the result.
+      // decides before a stub can name the result. Two waves at most: the
+      // hinted catalog, then the other catalog beside Wikidata.
       const preferKind = (id: string, preferred: ContentType) =>
         Effect.gen(function* () {
           const kind = toCinemeta(preferred);
           const first = yield* fetchKind(kind, id);
           if (first.meta === null) {
             const second = yield* fetchKind(otherKind(kind), id);
-            return { ...second, transient: first.transient || second.transient };
+            if (second.meta !== null) {
+              return { meta: second.meta, transient: first.transient || second.transient };
+            }
+            return { meta: yield* fetchTVMaze(id), transient: first.transient || second.transient };
           }
           if (proves(kind, first)) {
-            return first;
+            return { meta: first.meta, transient: first.transient };
           }
-          const other = yield* fetchKind(otherKind(kind), id);
+          const [other, knownKind] = yield* Effect.all(
+            [fetchKind(otherKind(kind), id), wikidataKind(id)],
+            { concurrency: "unbounded" },
+          );
+          const transient = first.transient || other.transient;
           if (proves(otherKind(kind), other)) {
-            return { ...other, transient: first.transient || other.transient };
+            return { meta: other.meta, transient };
           }
-          const knownKind = yield* wikidataKind(id);
           if (knownKind !== null && knownKind !== preferred && other.meta !== null) {
-            return { ...other, transient: first.transient || other.transient };
+            return { meta: other.meta, transient };
           }
-          return first;
+          return { meta: first.meta, transient };
         });
 
       // Cinemeta keeps a stub movie record for some series ids: tt2661044
       // answers "Yellowknife" (2002) as a movie while the series record holds
-      // The 100's episodes. Both kinds are asked. One that proves itself wins
-      // outright; otherwise, unless both missed, Wikidata decides.
+      // The 100's episodes. Wave 1 asks both kinds in parallel. A record that
+      // proves itself wins outright, and a miss on one side leaves nothing to
+      // disambiguate, so Wikidata is skipped in both cases. Only records that
+      // disagree need wave 2: Wikidata picks the kind while TVMaze answers
+      // beside it, naming the result when neither record proves itself and
+      // Wikidata stays silent.
       const bothKinds = (id: string) =>
         Effect.gen(function* () {
           const [series, movie] = yield* Effect.all(
@@ -201,21 +219,29 @@ export class Metadata extends Context.Service<Metadata, MetadataShape>()("watch/
           const seriesProves = proves("series", series);
           const movieProves = proves("movie", movie);
           if (seriesProves !== movieProves) {
-            return { ...(seriesProves ? series : movie), transient };
+            return { meta: seriesProves ? series.meta : movie.meta, transient };
           }
           if (series.meta === null && movie.meta === null) {
-            return miss(transient);
+            return { meta: yield* fetchTVMaze(id), transient };
           }
-          const knownKind = yield* wikidataKind(id);
-          if (knownKind === "tv" && series.meta !== null) {
-            return { ...series, transient };
+          if (series.meta === null || movie.meta === null) {
+            return { meta: series.meta ?? movie.meta, transient };
           }
-          if (knownKind === "movie" && movie.meta !== null) {
-            return { ...movie, transient };
+          const [knownKind, fallback] = yield* Effect.all([wikidataKind(id), fetchTVMaze(id)], {
+            concurrency: "unbounded",
+          });
+          if (knownKind === "tv") {
+            return { meta: series.meta, transient };
+          }
+          if (knownKind === "movie") {
+            return { meta: movie.meta, transient };
+          }
+          if (!seriesProves && !movieProves && fallback !== null) {
+            return { meta: fallback, transient };
           }
           // No answer, or an answer for the kind that missed: keep the series
           // record when there is one, because the movie side is the stub.
-          return { ...withSeriesFirst(series, movie), transient };
+          return { meta: withSeriesFirst(series, movie).meta, transient };
         });
 
       const fetchTVMaze = (id: string) =>
@@ -248,62 +274,111 @@ export class Metadata extends Context.Service<Metadata, MetadataShape>()("watch/
           return meta;
         });
 
+      // Positive answers stay fresh for a minute and serve stale for an hour:
+      // a stale hit answers at once while a daemon refreshes behind it. A
+      // verified miss is cached separately for three minutes; a transient
+      // failure is never cached. KV expiry floors at 60 s, so every TTL here
+      // survives the floor. Still 2 cache reads per resolve (meta, miss).
       const remember = (cacheKind: ContentType | "any", id: string, meta: TitleMeta) =>
-        cache.set(`meta:${cacheKind}:${id}`, Schema.encodeSync(CachedMeta)(meta), CACHE_TTL_MS);
+        Effect.gen(function* () {
+          const storedAt = yield* Clock.currentTimeMillis;
+          return yield* cache.set(
+            `meta:${cacheKind}:${id}`,
+            Schema.encodeSync(CachedStored)({ meta, storedAt }),
+            STALE_TTL_MS,
+          );
+        });
 
       // A cache entry is our own JSON; a decode failure reads as a miss.
-      const recall = (cacheKind: ContentType | "any", id: string) =>
+      // Entries written before the envelope carry no timestamp and count as
+      // stale, so one background refresh replaces them.
+      const recall = (
+        cacheKind: ContentType | "any",
+        id: string,
+      ): Effect.Effect<Option.Option<{ readonly meta: TitleMeta; readonly stale: boolean }>> =>
         Effect.gen(function* () {
           const value = yield* cache.get(`meta:${cacheKind}:${id}`);
-          return Option.isSome(value)
-            ? Schema.decodeUnknownOption(CachedMeta)(value.value)
-            : Option.none<TitleMeta>();
+          if (Option.isNone(value)) {
+            return Option.none();
+          }
+          const stored = Schema.decodeUnknownOption(CachedStored)(value.value);
+          if (Option.isSome(stored)) {
+            const stale = (yield* Clock.currentTimeMillis) - stored.value.storedAt > FRESH_TTL_MS;
+            return Option.some({ meta: stored.value.meta, stale });
+          }
+          const legacy = Schema.decodeUnknownOption(CachedMeta)(value.value);
+          return Option.isNone(legacy)
+            ? Option.none()
+            : Option.some({ meta: legacy.value, stale: true });
+        });
+
+      // A strict pick trusts the hint: the requested catalog, then TVMaze for
+      // a series (a TVMaze answer is always a series), then the other catalog
+      // relabeled. TVMaze never names a strict movie.
+      const strictKind = (id: string, preferred: ContentType) =>
+        Effect.gen(function* () {
+          const kind = toCinemeta(preferred);
+          const first = yield* fetchKind(kind, id);
+          if (first.meta !== null) {
+            return { meta: first.meta, transient: first.transient };
+          }
+          const fallback = preferred === "movie" ? null : yield* fetchTVMaze(id);
+          if (fallback !== null) {
+            return { meta: fallback, transient: first.transient };
+          }
+          const other = yield* fetchKind(otherKind(kind), id);
+          if (other.meta !== null) {
+            const meta = { ...other.meta, type: preferred };
+            return { meta, transient: first.transient || other.transient };
+          }
+          return { meta: null, transient: first.transient || other.transient };
+        });
+
+      // One fresh lookup with no cache reads: every path above attempts
+      // TVMaze at most once, so the caller never retries it.
+      const refresh = (
+        id: string,
+        preferred: ContentType | undefined,
+        strict: boolean,
+        cacheKind: ContentType | "any",
+      ) =>
+        Effect.gen(function* () {
+          const fetched =
+            preferred === undefined
+              ? yield* bothKinds(id)
+              : strict
+                ? yield* strictKind(id, preferred)
+                : yield* preferKind(id, preferred);
+          if (fetched.meta !== null) {
+            yield* remember(cacheKind, id, fetched.meta);
+            return fetched.meta;
+          }
+          if (!fetched.transient) {
+            yield* cache.set(`miss:${cacheKind}:${id}`, "1", MISS_TTL_MS);
+          }
+          return yield* new MetadataMissing({ id });
         });
 
       const resolve = Effect.fnUntraced(function* (
         id: string,
         preferred?: ContentType,
-        strict = false,
+        strict: boolean = false,
       ) {
         const cacheKind = preferred ?? "any";
         const cached = yield* recall(cacheKind, id);
         if (Option.isSome(cached)) {
-          return cached.value;
+          if (cached.value.stale) {
+            // No waitUntil here: answer from cache now, refresh behind it.
+            // shortcut: concurrent resolves of one hot stale key refresh
+            // together; add a single-flight gate when that shows up.
+            yield* Effect.forkDetach(refresh(id, preferred, strict, cacheKind).pipe(Effect.ignore));
+          }
+          return cached.value.meta;
         }
         if (Option.isSome(yield* cache.get(`miss:${cacheKind}:${id}`))) {
           return yield* new MetadataMissing({ id });
         }
-
-        const fetched =
-          preferred === undefined
-            ? yield* bothKinds(id)
-            : strict
-              ? yield* fetchKind(toCinemeta(preferred), id)
-              : yield* preferKind(id, preferred);
-        if (fetched.meta !== null) {
-          yield* remember(cacheKind, id, fetched.meta);
-          return fetched.meta;
-        }
-
-        const fallback = strict && preferred === "movie" ? null : yield* fetchTVMaze(id);
-        if (fallback !== null) {
-          yield* remember(cacheKind, id, fallback);
-          return fallback;
-        }
-
-        if (strict && preferred !== undefined) {
-          const other = yield* fetchKind(otherKind(toCinemeta(preferred)), id);
-          if (other.meta !== null) {
-            const meta = { ...other.meta, type: preferred };
-            yield* remember(cacheKind, id, meta);
-            return meta;
-          }
-        }
-
-        if (!fetched.transient) {
-          yield* cache.set(`miss:${cacheKind}:${id}`, "1", CACHE_TTL_MS);
-        }
-        return yield* new MetadataMissing({ id });
+        return yield* refresh(id, preferred, strict, cacheKind);
       });
 
       return Metadata.of({ resolve });

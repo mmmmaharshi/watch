@@ -30,6 +30,11 @@ const STREAM_TTL_MS = 5 * 60 * 1000;
 
 const LOAD_TIMEOUT_MS = 5000;
 
+// One slow tier must not stall the lookup: each tier gets 2s, the whole
+// selectStream 5s. Effect.timeout owns every deadline; no AbortSignal.timeout.
+export const TIER_TIMEOUT_MS = 2000;
+export const SELECT_TIMEOUT_MS = 5000;
+
 // A stored VidSrc domain carries no shape: the default /embed one is the rule
 // for that list, so this constructor takes no template to lose.
 const defaultAt = (baseUrl: string): Provider => ({
@@ -165,47 +170,56 @@ export class Providers extends Context.Service<Providers, ProvidersShape>()(
         readonly id: string;
         readonly exclude?: string;
       }) {
-        const providers = yield* loadProviders();
-        const staticTiers = yield* Effect.forEach(PROVIDER_TIERS, loadTier);
-        const tiers: ReadonlyArray<ReadonlyArray<Provider>> = [providers, ...staticTiers];
-        // A retry leaves a whole directory: another mirror of the same host is
-        // not another stream. A static tier keeps its siblings.
-        const directoryTiers = new Set<ReadonlyArray<Provider>>([
-          providers,
-          ...staticTiers.filter((_, index) =>
-            PROVIDER_TIERS[index]?.some((spec) => spec.directory !== undefined),
-          ),
-        ]);
         const key = streamKey(args.type, args.id);
-        const cachedName = yield* cache.get(key);
-        // A remembered provider is probed before the directory on a repeat lookup.
-        const known = tiers.flat();
-        const cached = Option.isSome(cachedName)
-          ? known.find((provider) => provider.name === cachedName.value)
-          : undefined;
-        const order = (cached === undefined ? tiers : [[cached], ...tiers]).filter(
-          (tier) =>
-            args.exclude === undefined ||
-            !(directoryTiers.has(tier) && tier.some((provider) => provider.name === args.exclude)),
-        );
+        // The whole lookup, directory loads included, answers within 5s.
+        return yield* Effect.gen(function* () {
+          const providers = yield* loadProviders();
+          const staticTiers = yield* Effect.forEach(PROVIDER_TIERS, loadTier);
+          const tiers: ReadonlyArray<ReadonlyArray<Provider>> = [providers, ...staticTiers];
+          // A retry leaves a whole directory: another mirror of the same host is
+          // not another stream. A static tier keeps its siblings.
+          const directoryTiers = new Set<ReadonlyArray<Provider>>([
+            providers,
+            ...staticTiers.filter((_, index) =>
+              PROVIDER_TIERS[index]?.some((spec) => spec.directory !== undefined),
+            ),
+          ]);
+          const cachedName = yield* cache.get(key);
+          // A remembered provider is probed before the directory on a repeat lookup.
+          const known = tiers.flat();
+          const cached = Option.isSome(cachedName)
+            ? known.find((provider) => provider.name === cachedName.value)
+            : undefined;
+          const order = (cached === undefined ? tiers : [[cached], ...tiers]).filter(
+            (tier) =>
+              args.exclude === undefined ||
+              !(
+                directoryTiers.has(tier) && tier.some((provider) => provider.name === args.exclude)
+              ),
+          );
 
-        for (const tier of order) {
-          const candidates = tier.filter((provider) => provider.name !== args.exclude);
-          if (!candidates.length) {
-            continue;
+          for (const tier of order) {
+            const candidates = tier.filter((provider) => provider.name !== args.exclude);
+            if (!candidates.length) {
+              continue;
+            }
+            // raceAll interrupts the losers, and the fetch layer forwards that
+            // to the wire via the tryPromise AbortSignal. A tier that answers
+            // nothing in 2s loses to the next tier.
+            const winner = yield* Effect.raceAll(
+              candidates.map((provider) => probe(http, provider, args.type, args.id)),
+            ).pipe((race) => withTimeout("tier", TIER_TIMEOUT_MS, race), Effect.option);
+            if (Option.isSome(winner)) {
+              yield* cache.set(key, winner.value.provider, STREAM_TTL_MS);
+              return winner;
+            }
           }
-          // raceAll interrupts the losers, so they stop at their own timeouts.
-          // shortcut: Http takes no abort signal, so a losing fetch stops in the
-          // fiber but not on the wire; widen HttpShape when request volume matters.
-          const winner = yield* Effect.raceAll(
-            candidates.map((provider) => probe(http, provider, args.type, args.id)),
-          ).pipe(Effect.option);
-          if (Option.isSome(winner)) {
-            yield* cache.set(key, winner.value.provider, STREAM_TTL_MS);
-            return winner;
-          }
-        }
-        return Option.none<Stream>();
+          return Option.none<Stream>();
+        }).pipe(
+          (run) => withTimeout(key, SELECT_TIMEOUT_MS, run),
+          Effect.option,
+          Effect.map(Option.flatten),
+        );
       });
 
       return Providers.of({ selectStream });

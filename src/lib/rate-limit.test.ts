@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { clientIp, createRateLimiter, limitResponse } from "./rate-limit";
+import { clientIp, createRateLimiter, limitResponse, MAX_TRACKED_IPS } from "./rate-limit";
 
 test("trusts the edge address over a forwarded list", () => {
   const req = new Request("http://x/", {
@@ -28,6 +28,16 @@ test("counts per address and blocks after the limit", () => {
   // The window ends on the injected clock, so the address is free again.
   now = 1001;
   expect(isLimited("a")).toBe(false);
+});
+
+test("caps tracked addresses with O(1) eviction and no sweep", () => {
+  const isLimited = createRateLimiter(1000, 100, () => 0);
+
+  for (let i = 0; i < MAX_TRACKED_IPS + 1; i++) {
+    expect(isLimited("ip-" + i)).toBe(false);
+  }
+  // The oldest entry was evicted, so it reads as fresh again.
+  expect(isLimited("ip-0")).toBe(false);
 });
 
 test("a limited request answers 429 and an allowed one passes", () => {

@@ -114,6 +114,24 @@ describe("fetchProbe", () => {
     }),
   );
 
+  it.effect("never retries a 4xx answer: it is data, not a failure", () =>
+    Effect.gen(function* () {
+      let calls = 0;
+      const original = globalThis.fetch;
+      globalThis.fetch = async () => {
+        calls++;
+        return new Response("nope", { status: 404 });
+      };
+      try {
+        const res = yield* fetchProbe(8000)("https://x.test");
+        assert.strictEqual(res.status, 404);
+        assert.strictEqual(calls, 1);
+      } finally {
+        globalThis.fetch = original;
+      }
+    }),
+  );
+
   it.effect("gives up after the retry budget and fails", () =>
     Effect.gen(function* () {
       let calls = 0;
@@ -159,6 +177,28 @@ describe("provider refresh", () => {
           providers: [{ name: "a.test", baseUrl: "https://a.test" }],
         },
       ]);
+    }),
+  );
+
+  it.effect("treats a 304 embed answer as a healthy host with no body to parse", () =>
+    Effect.gen(function* () {
+      const h = harness(
+        [
+          [DIRECTORY_URL, { status: 200, body: directoryPage(["https://a.test"]) }],
+          [
+            buildEmbedUrl({ name: "a.test", baseUrl: "https://a.test" }, "movie", PROBE_ID),
+            { status: 304, body: "" },
+          ],
+          ...hiredRoutes(),
+        ],
+        Option.none(),
+      );
+
+      const outcome = yield* runRefresh(h.deps);
+
+      assert.strictEqual(outcome.written, true);
+      assert.strictEqual(outcome.providers, 1);
+      assert.deepStrictEqual(outcome.skipped, []);
     }),
   );
 

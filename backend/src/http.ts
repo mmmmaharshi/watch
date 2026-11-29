@@ -44,7 +44,8 @@ export class Http extends Context.Service<Http, HttpShape>()("watch/backend/Http
     make((url, headers) =>
       Effect.gen(function* () {
         const response = yield* Effect.tryPromise({
-          try: () => fetch(url, headers === undefined ? undefined : { headers }),
+          // The signal aborts the socket when a race loser is interrupted.
+          try: (signal) => fetch(url, headers === undefined ? { signal } : { headers, signal }),
           catch: () => new HttpError({ url }),
         });
         if (!response.ok) {

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Clock, Deferred, Effect, Layer, Option, Ref, Schema } from "effect";
+import { Clock, Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";
 import { Cache } from "../src/cache";
 import { Http, HttpError } from "../src/http";
 import type { HttpShape } from "../src/http";
@@ -19,9 +19,15 @@ import {
 } from "../../src/lib/providers";
 import type { Provider, ProvidersFile } from "../../src/lib/providers";
 import { Kind } from "../../src/lib/types";
-import { PROVIDERS_STALE_MS, Providers } from "../src/providers";
+import {
+  PROVIDERS_STALE_MS,
+  Providers,
+  SELECT_TIMEOUT_MS,
+  TIER_TIMEOUT_MS,
+} from "../src/providers";
 import type { ProvidersShape } from "../src/providers";
 import type { ContentType } from "../../src/lib/types";
+import { TestClock } from "effect/testing";
 
 const embeds = (base: string, type: ContentType = "movie", id = "tt1") =>
   `${base}/embed/${type}/${id}`;
@@ -78,6 +84,9 @@ const makeHarness = Effect.gen(function* () {
 });
 
 const select = (providers: ProvidersShape) => providers.selectStream({ type: "movie", id: "tt1" });
+
+const hangExceptMirrorList: HttpShape["getText"] = (url) =>
+  url === VIDFAST_DIRECTORY_URL ? Effect.fail(new HttpError({ url, status: 404 })) : Effect.never;
 
 describe("Providers", () => {
   it.effect("no stored list uses the live directory", () =>
@@ -390,6 +399,108 @@ describe("Providers", () => {
 
       assert.strictEqual(stream.provider, "a.test");
       assert.deepStrictEqual(yield* Ref.get(interrupted), [embeds("https://b.test")]);
+    }),
+  );
+
+  it.effect("a winner aborts the losing fetch on the wire", () =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const signals = new Map<string, AbortSignal | null>();
+      const stubFetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        const url = typeof input === "string" ? input : "href" in input ? input.href : input.url;
+        signals.set(url, init?.signal ?? null);
+        if (url === embeds("https://a.test")) {
+          return Promise.resolve(new Response("<html>"));
+        }
+        if (url === VIDFAST_DIRECTORY_URL) {
+          return Promise.resolve(new Response("not found", { status: 404 }));
+        }
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(new DOMException("aborted", "AbortError")),
+            {
+              once: true,
+            },
+          );
+        });
+      };
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = stubFetch;
+      try {
+        const layer = Providers.layer.pipe(
+          Layer.provide(Http.fetchLayer),
+          Layer.provide(Cache.layer(10)),
+          Layer.provide(
+            Layer.succeed(
+              ProviderList,
+              ProviderList.of({
+                load: Effect.succeed(
+                  Option.some(storedFile(["https://a.test", "https://b.test"], now)),
+                ),
+                save: () => Effect.void,
+              }),
+            ),
+          ),
+        );
+        const stream = yield* Effect.gen(function* () {
+          const providers = yield* Providers;
+          return yield* providers.selectStream({ type: "movie", id: "tt1" });
+        }).pipe(Effect.provide(layer));
+
+        assert.strictEqual(Option.getOrThrow(stream).provider, "a.test");
+        assert.strictEqual(signals.get(embeds("https://b.test"))?.aborted, true);
+        assert.strictEqual(signals.get(embeds("https://a.test"))?.aborted, false);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    }),
+  );
+
+  it.effect("a hanging tier times out and the next tier answers", () =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const interrupted = yield* Ref.make<Array<string>>([]);
+      const getText: HttpShape["getText"] = (url) => {
+        if (url === probeUrl(VIDLINK)) {
+          return Effect.succeed(VIDLINK_BODY);
+        }
+        if (url === probeUrl(VIDZEE) || url === VIDFAST_DIRECTORY_URL) {
+          return Effect.fail(new HttpError({ url, status: 404 }));
+        }
+        return Effect.onInterrupt(Effect.never, () =>
+          Ref.update(interrupted, (list) => [...list, url]),
+        );
+      };
+      const fiber = yield* Effect.forkChild(
+        withProviders(
+          getText,
+          select,
+          Option.some(storedFile(["https://a.test", "https://b.test"], now)),
+        ),
+      );
+      yield* TestClock.adjust(TIER_TIMEOUT_MS + 500);
+      const stream = Option.getOrThrow(yield* Fiber.join(fiber));
+
+      assert.strictEqual(stream.provider, "vidlink.pro");
+      assert.deepStrictEqual((yield* Ref.get(interrupted)).sort(), [
+        embeds("https://a.test"),
+        embeds("https://b.test"),
+      ]);
+    }),
+  );
+
+  it.effect("an all-hanging lookup gives up at the overall deadline", () =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const getText = hangExceptMirrorList;
+      const fiber = yield* Effect.forkChild(
+        withProviders(getText, select, Option.some(storedFile(["https://a.test"], now))),
+      );
+      yield* TestClock.adjust(SELECT_TIMEOUT_MS + TIER_TIMEOUT_MS);
+      const stream = yield* Fiber.join(fiber);
+
+      assert.ok(Option.isNone(stream));
     }),
   );
 });
