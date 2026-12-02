@@ -118,7 +118,7 @@ describe("Handler", () => {
     }),
   );
 
-  it.effect("a strict pick passes the kind to metadata", () => {
+  it.effect("an initial IMDb lookup ignores the UI kind and strict flag", () => {
     const calls: Array<{
       id: string;
       preferred?: "movie" | "tv" | undefined;
@@ -126,7 +126,8 @@ describe("Handler", () => {
     }> = [];
     return Effect.gen(function* () {
       const outcome = yield* handle(
-        { id: "tt0903747", kind: "tv", strictKind: true },
+        // shortcut: tt13968252 is Eyes of Wakanda (tv) but the UI default is movie.
+        { id: "tt13968252", kind: "movie", strictKind: true },
         {
           metadata: (id, preferred, strict) => {
             calls.push({ id, preferred, strict });
@@ -135,12 +136,106 @@ describe("Handler", () => {
         },
       );
 
-      assert.deepStrictEqual(calls, [{ id: "tt0903747", preferred: "tv", strict: true }]);
+      assert.deepStrictEqual(calls, [{ id: "tt13968252", preferred: undefined, strict: false }]);
       assert.deepStrictEqual(outcome, {
         ok: false,
         status: 502,
         reason: "metadata_missing",
         error: COPY.outcome.metadataMissing,
+      });
+    });
+  });
+
+  it.effect("an initial IMDb lookup opens a result", () => {
+    const calls: Array<{
+      id: string;
+      preferred?: "movie" | "tv" | undefined;
+      strict?: boolean | undefined;
+    }> = [];
+    return Effect.gen(function* () {
+      const outcome = yield* handle(
+        { id: "tt0133093" },
+        {
+          metadata: (id, preferred, strict) => {
+            calls.push({ id, preferred, strict });
+            return Effect.succeed({ type: "movie", name: "The Matrix", year: "1999" });
+          },
+          providers: () =>
+            Effect.succeed(
+              Option.some({
+                url: "https://a.test/embed/movie/tt0133093",
+                provider: "a.test",
+              }),
+            ),
+        },
+      );
+
+      assert.deepStrictEqual(calls, [{ id: "tt0133093", preferred: undefined, strict: false }]);
+      assert.deepStrictEqual(outcome, {
+        ok: true,
+        result: {
+          id: "tt0133093",
+          url: "https://a.test/embed/movie/tt0133093",
+          provider: "a.test",
+          type: "movie",
+          name: "The Matrix",
+          year: "1999",
+        },
+      });
+    });
+  });
+
+  it.effect("a blank name counts as no name", () => {
+    const calls: Array<{
+      id: string;
+      preferred?: "movie" | "tv" | undefined;
+      strict?: boolean | undefined;
+    }> = [];
+    return Effect.gen(function* () {
+      const outcome = yield* handle(
+        { id: "tt13968252", kind: "movie", strictKind: true, name: "   " },
+        {
+          metadata: (id, preferred, strict) => {
+            calls.push({ id, preferred, strict });
+            return Effect.fail(new MetadataMissing({ id }));
+          },
+        },
+      );
+
+      assert.deepStrictEqual(calls, [{ id: "tt13968252", preferred: undefined, strict: false }]);
+      assert.deepStrictEqual(outcome, {
+        ok: false,
+        status: 502,
+        reason: "metadata_missing",
+        error: COPY.outcome.metadataMissing,
+      });
+    });
+  });
+
+  it.effect("a retry with a name passes the kind to metadata", () => {
+    const calls: Array<{
+      id: string;
+      preferred?: "movie" | "tv" | undefined;
+      strict?: boolean | undefined;
+    }> = [];
+    return Effect.gen(function* () {
+      const outcome = yield* handle(
+        { id: "tt0903747", kind: "tv", strictKind: true, name: "Breaking Bad" },
+        {
+          metadata: (id, preferred, strict) => {
+            calls.push({ id, preferred, strict });
+            return Effect.fail(new MetadataMissing({ id }));
+          },
+          providers: () => Effect.succeed(Option.none()),
+        },
+      );
+
+      assert.deepStrictEqual(calls, [{ id: "tt0903747", preferred: "tv", strict: true }]);
+      assert.deepStrictEqual(outcome, {
+        ok: false,
+        status: 503,
+        reason: "no_providers",
+        error: COPY.outcome.noProviders,
       });
     });
   });

@@ -50,6 +50,24 @@ const stubMovieText: HttpShape["getText"] = (url) =>
       })
     : json({ meta: { name: "Yellowknife", year: "", releaseInfo: "2002", imdbRating: "7.5" } });
 
+// tt13968252: a "Manners of Dying" movie stub with no own year beside the
+// "Eyes of Wakanda" series record with 4 episodes.
+const eyesStubText: HttpShape["getText"] = (url) =>
+  url.includes("/meta/series/")
+    ? json({
+        meta: {
+          name: "Eyes of Wakanda",
+          year: "2025",
+          releaseInfo: "2025",
+          imdbRating: "6.2",
+          description: "Wakandan warriors.",
+          videos: [{ id: "tt1" }, { id: "tt2" }, { id: "tt3" }, { id: "tt4" }],
+        },
+      })
+    : json({
+        meta: { name: "Manners of Dying", year: "", releaseInfo: "2004", imdbRating: "6.2" },
+      });
+
 const namedSeriesText: HttpShape["getText"] = (url) =>
   url.includes("/meta/series/")
     ? json({ meta: { name: "Some Show", year: "2020" } })
@@ -187,6 +205,22 @@ describe("Metadata", () => {
       const meta = yield* metadata.resolve("tt2661044");
       assert.deepStrictEqual(meta, { type: "tv", name: "The 100", year: "2014", rating: "7.5" });
     }).pipe(Effect.provide(withStub(stubMovieText)));
+  });
+
+  // Cinemeta answers tt13968252 twice: a "Manners of Dying" movie stub with
+  // no own year, and the "Eyes of Wakanda" series record with 4 episodes.
+  it.effect("an untyped lookup picks Eyes of Wakanda over its movie stub", () => {
+    return Effect.gen(function* () {
+      const metadata = yield* Metadata;
+      const meta = yield* metadata.resolve("tt13968252", undefined, false);
+      assert.deepStrictEqual(meta, {
+        type: "tv",
+        name: "Eyes of Wakanda",
+        year: "2025",
+        rating: "6.2",
+        description: "Wakandan warriors.",
+      });
+    }).pipe(Effect.provide(withStub(eyesStubText)));
   });
 
   it.effect("a movie with its own year beats a series record that lists no episodes", () => {

@@ -68,8 +68,20 @@ export class Handler extends Context.Service<Handler, HandlerShape>()("watch/bac
 
         let id: string;
         let preferred: ContentType | undefined;
+        // An IMDb id carries no type. The kind on an initial lookup is never
+        // a choice for this id: it is the UI default or a previous result.
+        // Drop it and let both catalogs decide. A retry carries a name and
+        // the known kind of the open result, so keep it strict.
+        // A blank name counts as no name: only a real name marks a retry.
+        const givenName = input.name?.trim() || undefined;
+        let strict = input.strictKind === true;
         if (parsed.kind === "imdb") {
           id = parsed.id;
+          if (givenName === undefined) {
+            strict = false;
+          } else {
+            preferred = input.kind;
+          }
         } else {
           const mapped = yield* mapping.resolve(parsed.id, parsed.type).pipe(Effect.result);
           if (Result.isFailure(mapped)) {
@@ -80,17 +92,15 @@ export class Handler extends Context.Service<Handler, HandlerShape>()("watch/bac
           preferred = mapped.success.type;
         }
 
-        const resolved = yield* metadata
-          .resolve(id, preferred ?? input.kind, input.strictKind === true)
-          .pipe(Effect.result);
+        const resolved = yield* metadata.resolve(id, preferred, strict).pipe(Effect.result);
         let meta: TitleMeta;
         if (Result.isFailure(resolved)) {
-          if (input.name === undefined) {
+          if (givenName === undefined) {
             return NO_METADATA;
           }
           const fallback: Mutable<TitleMeta> = {
             type: input.kind ?? "movie",
-            name: input.name,
+            name: givenName,
           };
           if (input.year !== undefined) {
             fallback.year = input.year;
