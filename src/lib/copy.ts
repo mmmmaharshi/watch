@@ -21,7 +21,6 @@ export const COPY = {
   imdb: "IMDb",
   provider: "Provider",
   streamUrl: "Stream URL",
-  downloadHint: "To save the title, use a video downloader extension such as FetchV.",
   progress: {
     looking: "Finding a working stream...",
     retrying: "Finding another stream...",

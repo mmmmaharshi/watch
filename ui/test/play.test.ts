@@ -39,7 +39,6 @@ it.layer(TestHost.layer(), { buildPerTest: true })("Watch as a Play", (it) => {
       const dialog = HtmlLocator.role("dialog", { name: "The Matrix" });
       yield* play.expect(dialog).toExist();
       yield* play.expect(dialog).toHaveText(/vidsrc\.in/);
-      yield* play.expect(dialog).toHaveText(/video downloader/);
       yield* play.expect(HtmlLocator.role("link", { name: result.url })).toExist();
       // The shareable hash is the dialog's own side effect.
       assert.strictEqual(location.hash, "#id=tt0133093");

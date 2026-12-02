@@ -201,16 +201,9 @@ const resultDialog = WatchDef.fragment((h, model: WatchModel, result: Result | n
                       "mt-5 flex flex-col gap-4 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between",
                     )
                     .children(
-                      h.div
-                        .class("flex flex-1 flex-col gap-1")
-                        .children(
-                          h.p
-                            .class("text-sm leading-relaxed text-ink-2 text-pretty")
-                            .children(exitNote(result.provider)),
-                          h.p
-                            .class("text-sm leading-relaxed text-ink-2 text-pretty")
-                            .children(COPY.downloadHint),
-                        ),
+                      h.p
+                        .class("text-sm leading-relaxed text-ink-2 text-pretty")
+                        .children(exitNote(result.provider)),
                       h.div.class("flex shrink-0 flex-wrap justify-end gap-2").children(
                         h.button
                           .attrs({ type: "button" })
