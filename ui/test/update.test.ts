@@ -228,18 +228,16 @@ describe("copying the share link", () => {
 });
 
 describe("watching the stream", () => {
-  it.effect("closes the dialog and opens the stream link", () =>
+  it.effect("keeps the dialog open and opens the stream link", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(WatchNoDeps, {});
       s.given({ ...initModel(), lookup: opened })
         .send(WatchMessage.ClickedWatch())
-        .expectExact(RunLookup, OpenStream)
-        .resolve(RunLookup, WatchMessage.CompletedLookup({ generation: 1, snapshot: idleLookup() }))
-        .expectExact(OpenStream, ClearHistoryHash)
+        .expectExact(OpenStream)
         .resolve(OpenStream, Component.noop)
-        .resolve(ClearHistoryHash, Component.noop)
         .expectNone();
-      assert.strictEqual(s.model.lookup.openId, null);
+      assert.strictEqual(s.model.lookup.openId, MATRIX.id);
+      assert.deepStrictEqual(s.model.lookup.result, MATRIX);
       assert.strictEqual(s.model.notice, null);
     }),
   );

@@ -375,11 +375,9 @@ export const WatchNoDeps = WatchDef.make({
         if (result === null) {
           return $.model;
         }
-        const generation = $.model.generation + 1;
-        return $.evolve({ generation, notice: null }).run(
-          RunLookup.make({ generation, event: { type: "close" } }),
-          OpenStream.make({ url: result.url }),
-        );
+        // The dialog stays open: the person may retry from it after the
+        // stream tab opens beside this page.
+        return $.evolve({ notice: null }).run(OpenStream.make({ url: result.url }));
       },
 
       CompletedDismissNotice: ({ noticeId }) =>
