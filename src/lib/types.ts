@@ -43,6 +43,7 @@ export const LookupInput = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
   year: Schema.optionalKey(Schema.String),
   exclude: Schema.optionalKey(Schema.String),
+  prefer: Schema.optionalKey(Schema.String),
 });
 export type LookupInput = typeof LookupInput.Type;
 

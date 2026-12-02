@@ -350,6 +350,22 @@ describe("Providers", () => {
     }),
   );
 
+  it.effect("a preferred provider moves first within its tier", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness;
+      h.routes.set(probeUrl(VIDLINK), VIDLINK_BODY);
+      h.routes.set(probeUrl(VIDZEE), VIDZEE_BODY);
+
+      const stream = Option.getOrThrow(
+        yield* withProviders(h.getText, (providers) =>
+          providers.selectStream({ type: "movie", id: "tt1", prefer: "player.vidzee.wtf" }),
+        ),
+      );
+
+      assert.strictEqual(stream.provider, "player.vidzee.wtf");
+    }),
+  );
+
   it.effect("a retry with no other tier yields no stream", () =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;

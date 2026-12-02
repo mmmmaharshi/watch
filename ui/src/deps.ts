@@ -1,8 +1,40 @@
 import { Effect } from "effect";
 import { COPY } from "../../src/lib/copy";
 import type { LookupTransport } from "../../src/lib/transport";
-import type { LookupOutcome } from "../../src/lib/types";
+import type { LookupInput, LookupOutcome } from "../../src/lib/types";
 import type { LookupDeps } from "./lookup-machine";
+
+// The last host that answered, kept across titles.
+// Guarded for the server build, where no browser store exists.
+export const LAST_PROVIDER_KEY = "watch:lastProvider";
+
+const readLastProvider = (): string | undefined => {
+  try {
+    const value =
+      typeof localStorage === "undefined" ? null : localStorage.getItem(LAST_PROVIDER_KEY);
+    return value === null || value === "" ? undefined : value;
+  } catch {
+    return undefined;
+  }
+};
+
+const writeLastProvider = (provider: string): void => {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(LAST_PROVIDER_KEY, provider);
+    }
+  } catch {
+    // A full or blocked store must never break the lookup.
+  }
+};
+
+const withPrefer = (input: LookupInput): LookupInput => {
+  if (input.prefer !== undefined || input.exclude !== undefined) {
+    return input;
+  }
+  const prefer = readLastProvider();
+  return prefer === undefined ? input : { ...input, prefer };
+};
 
 const resolve = async <A>(task: () => Promise<A>, fallback: A): Promise<A> => {
   try {
@@ -24,14 +56,16 @@ export const makeLookupDeps = (transport: LookupTransport): LookupDeps => ({
   lookup: (input) =>
     Effect.promise(() =>
       resolve(async () => {
-        const response = await transport.watch(input);
+        const response = await transport.watch(withPrefer(input));
         const outcome = response.data;
         if (outcome === undefined) {
           return LOOKUP_TRANSPORT_FAILURE;
         }
-        return outcome.ok
-          ? { ok: true as const, result: outcome.result }
-          : { ok: false as const, reason: outcome.reason, error: outcome.error };
+        if (outcome.ok) {
+          writeLastProvider(outcome.result.provider);
+          return { ok: true as const, result: outcome.result };
+        }
+        return { ok: false as const, reason: outcome.reason, error: outcome.error };
       }, LOOKUP_TRANSPORT_FAILURE),
     ),
 });

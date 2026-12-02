@@ -111,9 +111,19 @@ export class Handler extends Context.Service<Handler, HandlerShape>()("watch/bac
         }
 
         const { type } = meta;
-        const stream = yield* providers.selectStream(
-          input.exclude === undefined ? { type, id } : { type, id, exclude: input.exclude },
-        );
+        const selectArgs: Mutable<{ type: ContentType; id: string }> & {
+          exclude?: string;
+          prefer?: string;
+        } = { type, id };
+        if (input.exclude !== undefined) {
+          selectArgs.exclude = input.exclude;
+        }
+        // A retry carries exclude, so its prefer hint stays out: the retry
+        // must move on, not stick to the host it just left.
+        if (input.prefer !== undefined && input.exclude === undefined) {
+          selectArgs.prefer = input.prefer;
+        }
+        const stream = yield* providers.selectStream(selectArgs);
         if (Option.isNone(stream)) {
           return NO_PROVIDERS;
         }

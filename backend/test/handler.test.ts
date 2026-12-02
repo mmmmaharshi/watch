@@ -185,6 +185,54 @@ describe("Handler", () => {
     });
   });
 
+  it.effect("a prefer hint reaches the provider select", () => {
+    const calls: Array<unknown> = [];
+    return Effect.gen(function* () {
+      const outcome = yield* handle(
+        { id: "tt0133093", prefer: "vidlink.pro" },
+        {
+          metadata: () => Effect.succeed({ type: "movie", name: "The Matrix", year: "1999" }),
+          providers: (args) => {
+            calls.push(args);
+            return Effect.succeed(
+              Option.some({
+                url: "https://a.test/embed/movie/tt0133093",
+                provider: "a.test",
+              }),
+            );
+          },
+        },
+      );
+
+      assert.deepStrictEqual(calls, [{ type: "movie", id: "tt0133093", prefer: "vidlink.pro" }]);
+      assert.strictEqual(outcome.ok, true);
+    });
+  });
+
+  it.effect("a retry drops its prefer hint", () => {
+    const calls: Array<unknown> = [];
+    return Effect.gen(function* () {
+      const outcome = yield* handle(
+        { id: "tt0133093", kind: "movie", name: "The Matrix", exclude: "a.test", prefer: "a.test" },
+        {
+          metadata: () => Effect.succeed({ type: "movie", name: "The Matrix", year: "1999" }),
+          providers: (args) => {
+            calls.push(args);
+            return Effect.succeed(
+              Option.some({
+                url: "https://b.test/embed/movie/tt0133093",
+                provider: "b.test",
+              }),
+            );
+          },
+        },
+      );
+
+      assert.deepStrictEqual(calls, [{ type: "movie", id: "tt0133093", exclude: "a.test" }]);
+      assert.strictEqual(outcome.ok, true);
+    });
+  });
+
   it.effect("a blank name counts as no name", () => {
     const calls: Array<{
       id: string;

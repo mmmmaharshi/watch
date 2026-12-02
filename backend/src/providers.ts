@@ -84,6 +84,7 @@ export interface ProvidersShape {
     readonly type: ContentType;
     readonly id: string;
     readonly exclude?: string;
+    readonly prefer?: string;
   }) => Effect.Effect<Option.Option<Stream>>;
 }
 
@@ -169,6 +170,7 @@ export class Providers extends Context.Service<Providers, ProvidersShape>()(
         readonly type: ContentType;
         readonly id: string;
         readonly exclude?: string;
+        readonly prefer?: string;
       }) {
         const key = streamKey(args.type, args.id);
         // The whole lookup, directory loads included, answers within 5s.
@@ -200,6 +202,17 @@ export class Providers extends Context.Service<Providers, ProvidersShape>()(
 
           for (const tier of order) {
             const candidates = tier.filter((provider) => provider.name !== args.exclude);
+            // A remembered host moves first inside its own tier. Tiers keep
+            // their order, so no new wait is added when the host is dead.
+            if (args.prefer !== undefined) {
+              const at = candidates.findIndex((provider) => provider.name === args.prefer);
+              if (at > 0) {
+                const [first] = candidates.splice(at, 1);
+                if (first !== undefined) {
+                  candidates.unshift(first);
+                }
+              }
+            }
             if (!candidates.length) {
               continue;
             }
