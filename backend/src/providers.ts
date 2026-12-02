@@ -79,13 +79,15 @@ const probe = (http: HttpShape, provider: Provider, type: ContentType, id: strin
   );
 };
 
+export interface SelectStreamArgs {
+  readonly type: ContentType;
+  readonly id: string;
+  readonly exclude?: string;
+  readonly prefer?: string;
+}
+
 export interface ProvidersShape {
-  readonly selectStream: (args: {
-    readonly type: ContentType;
-    readonly id: string;
-    readonly exclude?: string;
-    readonly prefer?: string;
-  }) => Effect.Effect<Option.Option<Stream>>;
+  readonly selectStream: (args: SelectStreamArgs) => Effect.Effect<Option.Option<Stream>>;
 }
 
 // Cache holds strings, so a domain list travels newline-joined (URLs never
@@ -166,12 +168,7 @@ export class Providers extends Context.Service<Providers, ProvidersShape>()(
         );
       });
 
-      const selectStream = Effect.fnUntraced(function* (args: {
-        readonly type: ContentType;
-        readonly id: string;
-        readonly exclude?: string;
-        readonly prefer?: string;
-      }) {
+      const selectStream = Effect.fnUntraced(function* (args: SelectStreamArgs) {
         const key = streamKey(args.type, args.id);
         // The whole lookup, directory loads included, answers within 5s.
         return yield* Effect.gen(function* () {
@@ -187,12 +184,17 @@ export class Providers extends Context.Service<Providers, ProvidersShape>()(
             ),
           ]);
           const cachedName = yield* cache.get(key);
-          // A remembered provider is probed before the directory on a repeat lookup.
+          // A repeat lookup probes its remembered provider first; a fresh
+          // lookup with a prefer hint probes that host first instead. The
+          // first probe keeps the tier timeout, so a dead hint costs one
+          // tier wait before the normal tiers run.
+          const remembered = Option.isSome(cachedName) ? cachedName.value : args.prefer;
           const known = tiers.flat();
-          const cached = Option.isSome(cachedName)
-            ? known.find((provider) => provider.name === cachedName.value)
-            : undefined;
-          const order = (cached === undefined ? tiers : [[cached], ...tiers]).filter(
+          const first =
+            remembered === undefined
+              ? undefined
+              : known.find((provider) => provider.name === remembered);
+          const order = (first === undefined ? tiers : [[first], ...tiers]).filter(
             (tier) =>
               args.exclude === undefined ||
               !(
@@ -202,17 +204,6 @@ export class Providers extends Context.Service<Providers, ProvidersShape>()(
 
           for (const tier of order) {
             const candidates = tier.filter((provider) => provider.name !== args.exclude);
-            // A remembered host moves first inside its own tier. Tiers keep
-            // their order, so no new wait is added when the host is dead.
-            if (args.prefer !== undefined) {
-              const at = candidates.findIndex((provider) => provider.name === args.prefer);
-              if (at > 0) {
-                const [first] = candidates.splice(at, 1);
-                if (first !== undefined) {
-                  candidates.unshift(first);
-                }
-              }
-            }
             if (!candidates.length) {
               continue;
             }
