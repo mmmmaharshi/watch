@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { COPY } from "../../src/lib/copy";
 import type { LookupTransport } from "../../src/lib/transport";
+import { applyPreferRule } from "../../src/lib/prefer";
 import type { LookupInput, LookupOutcome } from "../../src/lib/types";
 import type { LookupDeps } from "./lookup-machine";
 
@@ -29,11 +30,13 @@ const writeLastProvider = (provider: string): void => {
 };
 
 const withPrefer = (input: LookupInput): LookupInput => {
-  if (input.prefer !== undefined || input.exclude !== undefined) {
-    return input;
+  if (input.prefer === undefined) {
+    const stored = readLastProvider();
+    if (stored !== undefined) {
+      return applyPreferRule({ ...input, prefer: stored });
+    }
   }
-  const prefer = readLastProvider();
-  return prefer === undefined ? input : { ...input, prefer };
+  return applyPreferRule(input);
 };
 
 const resolve = async <A>(task: () => Promise<A>, fallback: A): Promise<A> => {

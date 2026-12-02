@@ -1,6 +1,7 @@
 import { Context, Effect, Layer, Option, Result } from "effect";
 import { COPY } from "../../src/lib/copy";
 import { parseTitleInput } from "../../src/lib/parse-input";
+import { applyPreferRule } from "../../src/lib/prefer";
 import type {
   ContentType,
   LookupInput,
@@ -111,17 +112,16 @@ export class Handler extends Context.Service<Handler, HandlerShape>()("watch/bac
         }
 
         const { type } = meta;
+        const ruled = applyPreferRule(input);
         const selectArgs: Mutable<{ type: ContentType; id: string }> & {
           exclude?: string;
           prefer?: string;
         } = { type, id };
-        if (input.exclude !== undefined) {
-          selectArgs.exclude = input.exclude;
+        if (ruled.exclude !== undefined) {
+          selectArgs.exclude = ruled.exclude;
         }
-        // A retry carries exclude, so its prefer hint stays out: the retry
-        // must move on, not stick to the host it just left.
-        if (input.prefer !== undefined && input.exclude === undefined) {
-          selectArgs.prefer = input.prefer;
+        if (ruled.prefer !== undefined) {
+          selectArgs.prefer = ruled.prefer;
         }
         const stream = yield* providers.selectStream(selectArgs);
         if (Option.isNone(stream)) {
