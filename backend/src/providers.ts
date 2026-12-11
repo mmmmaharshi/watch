@@ -69,12 +69,18 @@ const fetchDirectoryDomains = (http: HttpShape) =>
 
 const probe = (http: HttpShape, provider: Provider, type: ContentType, id: string) => {
   const url = buildEmbedUrl(provider, type, id);
-  return withTimeout(url, PROBE_TIMEOUT_MS, http.getText(url)).pipe(
-    // A 2xx is not proof of a title: some hosts answer a not-found page with 200.
-    Effect.filterOrFail(
-      (body) => provider.alive === undefined || provider.alive(body),
-      () => new HttpError({ url }),
-    ),
+  const { alive } = provider;
+  // A host with no body check is alive on a 2xx alone, so read the status and
+  // drop the body. VidSrc player pages run to tens of KB and can take seconds;
+  // reading them would lose the tier race to smaller pages.
+  const check =
+    alive === undefined
+      ? http.getOk(url)
+      : http.getText(url).pipe(
+          // A 2xx is not proof of a title: some hosts answer a not-found page with 200.
+          Effect.filterOrFail(alive, () => new HttpError({ url })),
+        );
+  return withTimeout(url, PROBE_TIMEOUT_MS, check).pipe(
     Effect.as({ url, provider: provider.name }),
   );
 };

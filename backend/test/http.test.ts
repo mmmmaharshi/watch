@@ -11,6 +11,8 @@ const Answer = Schema.Struct({ id: Schema.String });
 interface Responder {
   json(body: unknown): void;
   fail(status: number): void;
+  // Sends the headers and holds the body open, so a reader must wait.
+  hold(): void;
 }
 
 // The test holds the server open with acquireRelease; a random port keeps
@@ -31,6 +33,14 @@ const startServer = (
             fail: (status) => {
               response.statusCode = status;
               response.end();
+            },
+            hold: () => {
+              response.writeHead(200, { "content-type": "text/html" });
+              response.write("<html>");
+              // A body reader waits here; the status is already on the wire.
+              const timer = setTimeout(() => response.end("</html>"), 3000);
+              timer.unref();
+              response.on("close", () => clearTimeout(timer));
             },
           },
           request.headers,
@@ -82,6 +92,14 @@ describe("Http", () => {
       assert.strictEqual(seen, USER_AGENT);
     }).pipe(Effect.provide(Http.fetchLayer));
   });
+
+  it.live("the fetch layer answers from the status without waiting for the body", () =>
+    Effect.gen(function* () {
+      const { baseUrl } = yield* startServer((_url, respond) => respond.hold());
+      const http = yield* Http;
+      yield* http.getOk(`${baseUrl}/player`).pipe(Effect.timeout("1 second"));
+    }).pipe(Effect.provide(Http.fetchLayer)),
+  );
 
   it.effect("the fetch layer reports the status of a failed response", () =>
     Effect.gen(function* () {

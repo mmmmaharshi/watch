@@ -46,9 +46,10 @@ const storedFile = (domains: ReadonlyArray<string>, updatedAt: number): Provider
 const providersLayer = (
   getText: HttpShape["getText"],
   stored: Option.Option<ProvidersFile> = Option.none(),
+  getOk?: HttpShape["getOk"],
 ) =>
   Providers.layer.pipe(
-    Layer.provide(Http.stubLayer(getText)),
+    Layer.provide(Http.stubLayer(getText, getOk)),
     Layer.provide(Cache.layer(10)),
     Layer.provide(
       Layer.succeed(
@@ -62,11 +63,12 @@ const withProviders = <A>(
   getText: HttpShape["getText"],
   body: (providers: ProvidersShape) => Effect.Effect<A>,
   stored: Option.Option<ProvidersFile> = Option.none(),
+  getOk?: HttpShape["getOk"],
 ) =>
   Effect.gen(function* () {
     const providers = yield* Providers;
     return yield* body(providers);
-  }).pipe(Effect.provide(providersLayer(getText, stored)));
+  }).pipe(Effect.provide(providersLayer(getText, stored, getOk)));
 
 const makeHarness = Effect.gen(function* () {
   const requests = yield* Ref.make<Array<string>>([]);
@@ -87,6 +89,10 @@ const select = (providers: ProvidersShape) => providers.selectStream({ type: "mo
 
 const hangExceptMirrorList: HttpShape["getText"] = (url) =>
   url === VIDFAST_DIRECTORY_URL ? Effect.fail(new HttpError({ url, status: 404 })) : Effect.never;
+
+// Status-only success for the stored directory host under test.
+const statusOkForA: HttpShape["getOk"] = (url) =>
+  url === embeds("https://a.test") ? Effect.void : Effect.fail(new HttpError({ url }));
 
 describe("Providers", () => {
   it.effect("no stored list uses the live directory", () =>
@@ -171,6 +177,29 @@ describe("Providers", () => {
 
       assert.strictEqual(stream.provider, "dir.test");
       assert.ok(!(yield* Ref.get(h.requests)).includes(probeUrl(VIDLINK)));
+    }),
+  );
+
+  it.effect("a directory host answers from its status without downloading the player page", () =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const h = yield* makeHarness;
+      h.routes.set(probeUrl(VIDLINK), VIDLINK_BODY);
+      const getText: HttpShape["getText"] = (url) =>
+        url === embeds("https://a.test") ? Effect.never : h.getText(url);
+
+      const fiber = yield* Effect.forkChild(
+        withProviders(
+          getText,
+          select,
+          Option.some(storedFile(["https://a.test"], now)),
+          statusOkForA,
+        ),
+      );
+      yield* TestClock.adjust(TIER_TIMEOUT_MS + 500);
+      const stream = Option.getOrThrow(yield* Fiber.join(fiber));
+
+      assert.strictEqual(stream.provider, "a.test");
     }),
   );
 
