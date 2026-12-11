@@ -55,8 +55,8 @@ aggregator lists were used as evidence.
 
 ## Added to the fallback tier (2026-12-11)
 
-Four hosts answer an IMDb id and show a per-title signal. They need no TMDB
-mapping and no path guesswork.
+Four hosts answer an IMDb id and carry a usable liveness check. They need no
+TMDB mapping and no path guesswork.
 
 | Provider  | Movie URL                               | TV URL                     | Signal                                      |
 | --------- | --------------------------------------- | -------------------------- | ------------------------------------------- |
@@ -68,6 +68,11 @@ mapping and no path guesswork.
 All four answered 200 for `tt0133093` and `tt0903747`. Nontongo and AutoEmbed
 answer 404 for a bogus id. They sit in the second fallback tier beside Nxsha,
 2Embed and VidCore.
+
+TMDB-only hosts checked on the same date were not usable. VidMario returns the
+same generic page for a valid and a bogus ID. Videasy's player domain redirects
+to a host that does not resolve, and its `.xyz` shell answers "error" for both
+IDs. VidPlus answers 523. So this change adds no IMDb-to-TMDB lookup.
 
 ## AutoEmbed's player servers (checked 2026-11-27)
 
@@ -120,11 +125,12 @@ the IMDb id. The hosts marked TMDB also answered an IMDb id in the tests below.
 - **VidFast mirrors are read at runtime.** `parseMirrorOrigins` reads the bare
   origin links from `vidfast.domains`; an unreachable page keeps the hardcoded
   `vidfast.vc`. The list holds one domain today.
-- **AutoEmbed is not wired.** Its watch site cannot be linked. `Play Now` posts
+- **AutoEmbed's watch site is not wired.** It cannot be linked. `Play Now` posts
   to `/api/watch/start`, which sets a signed `watch_session` cookie, then opens
   the client route `/watch/movie`. The id never appears in the URL, and a
   direct GET of that route answers 404. The video itself comes from the
-  third-party hosts in the table above.
+  third-party hosts in the table above. The `/movie/imdb/{id}` embed wrapper is
+  a separate path and is now a static fallback.
 - **Almost all of them take a TMDB id.** This repo resolves to IMDb, and the
   reverse map needs the TMDB key that the repo does not use. Those hosts are
   not drop-ins.

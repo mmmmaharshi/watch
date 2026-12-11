@@ -1,4 +1,4 @@
-import { providerEntries } from "./providers";
+import { PLAYER_API_MARKER, providerEntries } from "./providers";
 import type { Provider, ProvidersFile } from "./providers";
 
 // Probe rules shared by the Bun script and the Worker cron. A plain HTTP 200
@@ -10,7 +10,7 @@ export const PROBE_TIMEOUT_MS = 8000;
 
 // The embed page is wired when it points at the vs_src API hook.
 export function hasPlayerApi(embedHtml: string): boolean {
-  return embedHtml.includes('data-api="/vs_src.php?');
+  return embedHtml.includes(PLAYER_API_MARKER);
 }
 
 // The vs_src endpoint is alive when it signs a player URL with a token.

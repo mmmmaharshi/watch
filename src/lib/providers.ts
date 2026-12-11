@@ -28,6 +28,10 @@ export interface ProvidersFile {
 // The KV key the refresh cron writes and the app reads.
 export const PROVIDER_LIST_KEY = "providers";
 
+// A VidSrc-style embed page is wired when it points at this API hook. The
+// request probe and the refresh check share the needle.
+export const PLAYER_API_MARKER = 'data-api="/vs_src.php?';
+
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
 
 // A stored entry is always the origin plus its host name. The writer and the
@@ -122,7 +126,7 @@ export const YTHD: Provider = {
   baseUrl: "https://ythd.org",
   path: firstEpisodePath,
   // The player shell names its API; an error page does not.
-  alive: (body) => body.includes('data-api="/vs_src.php?'),
+  alive: (body) => body.includes(PLAYER_API_MARKER),
 };
 
 // Nontongo renders the title and answers 404 for a bogus id, so the status is
