@@ -5,7 +5,7 @@ import { Schema } from "effect";
 // served document, so it fails if a build drops a tag rather than if the
 // source file is rearranged.
 const DESCRIPTION =
-  "Paste an IMDb or TMDB ID or link to find a working free stream link for movies and TV shows. No sign-up, no account.";
+  "Paste an IMDb ID or link to find a working free stream link for movies and TV shows. No sign-up, no account.";
 
 const Graph = Schema.Struct({
   "@graph": Schema.Array(Schema.Struct({ "@type": Schema.String })),
@@ -14,7 +14,7 @@ const Graph = Schema.Struct({
 test("the served page carries its title, canonical and sharing tags", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page).toHaveTitle("watch — free movie and TV stream links by IMDb or TMDB ID");
+  await expect(page).toHaveTitle("watch — free movie and TV stream links by IMDb ID");
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", DESCRIPTION);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
     "href",

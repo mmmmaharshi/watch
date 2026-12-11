@@ -39,7 +39,6 @@ const structuredData = JSON.stringify({
       browserRequirements: "Requires JavaScript",
       featureList: [
         "Find a stream link from an IMDb ID or link",
-        "Find a stream link from a TMDB ID or link",
         "Try another provider for the same title",
       ],
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },

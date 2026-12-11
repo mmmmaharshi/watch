@@ -3,7 +3,7 @@
 const INTRO = "Free, no sign-up. One ID in, one stream link out.";
 
 export const COPY = {
-  title: "watch — free movie and TV stream links by IMDb or TMDB ID",
+  title: "watch — free movie and TV stream links by IMDb ID",
   wordmark: "watch",
   intro: INTRO,
   fieldLabel: "IMDb or TMDB ID or link",
@@ -45,9 +45,9 @@ export const COPY = {
   // The static page around the app.
   shell: {
     description:
-      "Paste an IMDb or TMDB ID or link to find a working free stream link for movies and TV shows. No sign-up, no account.",
+      "Paste an IMDb ID or link to find a working free stream link for movies and TV shows. No sign-up, no account.",
     noscript: "This page needs JavaScript to find a stream link.",
-    imageAlt: "watch — paste an IMDb or TMDB ID to find a free movie or TV stream link.",
+    imageAlt: "watch — paste an IMDb ID to find a free movie or TV stream link.",
   },
 } as const;
 
