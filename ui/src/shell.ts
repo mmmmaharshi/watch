@@ -16,6 +16,17 @@ const structuredData = JSON.stringify({
       url: `${SITE_URL}/`,
       name: COPY.wordmark,
       description,
+      inLanguage: "en",
+    },
+    {
+      "@type": "WebPage",
+      "@id": `${SITE_URL}/#webpage`,
+      url: `${SITE_URL}/`,
+      name: COPY.title,
+      description,
+      isPartOf: { "@id": `${SITE_URL}/#website` },
+      about: { "@id": `${SITE_URL}/#app` },
+      inLanguage: "en",
     },
     {
       "@type": "SoftwareApplication",
@@ -23,9 +34,18 @@ const structuredData = JSON.stringify({
       name: COPY.wordmark,
       url: `${SITE_URL}/`,
       applicationCategory: "MultimediaApplication",
+      applicationSubCategory: "Streaming",
       operatingSystem: "Web",
+      browserRequirements: "Requires JavaScript",
+      featureList: [
+        "Find a stream link from an IMDb ID or link",
+        "Find a stream link from a TMDB ID or link",
+        "Try another provider for the same title",
+      ],
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      screenshot: `${SITE_URL}/og.png`,
       description,
+      inLanguage: "en",
     },
   ],
 });
@@ -64,18 +84,24 @@ ${page.head}
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="canonical" href="${SITE_URL}/">
 <meta name="description" content="${description}">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="application-name" content="watch">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="watch">
+<meta property="og:locale" content="en_US">
 <meta property="og:title" content="${COPY.title}">
 <meta property="og:description" content="${description}">
 <meta property="og:url" content="${SITE_URL}/">
 <meta property="og:image" content="${SITE_URL}/og.png">
+<meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="${COPY.shell.imageAlt}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${COPY.title}">
 <meta name="twitter:description" content="${description}">
+<meta name="twitter:image" content="${SITE_URL}/og.png">
+<meta name="twitter:image:alt" content="${COPY.shell.imageAlt}">
 <script type="application/ld+json">${structuredData}</script>
 <link rel="stylesheet" href="${assets.css}">
 <script type="module" src="${assets.js}"></script>

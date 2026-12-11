@@ -1,9 +1,9 @@
 // Every string a person reads, in one place: the page, the machine's status
 // lines, the Worker's outcome errors, and the static shell's meta text.
-const INTRO = "Free, no sign-up.";
+const INTRO = "Free, no sign-up. One ID in, one stream link out.";
 
 export const COPY = {
-  title: "watch — find a stream link by IMDb or TMDB ID",
+  title: "watch — free movie and TV stream links by IMDb or TMDB ID",
   wordmark: "watch",
   intro: INTRO,
   fieldLabel: "IMDb or TMDB ID or link",
@@ -44,9 +44,10 @@ export const COPY = {
   },
   // The static page around the app.
   shell: {
-    description: `${INTRO} Paste an IMDb or TMDB ID or link.`,
+    description:
+      "Paste an IMDb or TMDB ID or link to find a working free stream link for movies and TV shows. No sign-up, no account.",
     noscript: "This page needs JavaScript to find a stream link.",
-    imageAlt: "watch — paste an IMDb or TMDB ID or link to get a stream link.",
+    imageAlt: "watch — paste an IMDb or TMDB ID to find a free movie or TV stream link.",
   },
 } as const;
 
