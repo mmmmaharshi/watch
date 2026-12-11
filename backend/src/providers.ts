@@ -208,6 +208,9 @@ export class Providers extends Context.Service<Providers, ProvidersShape>()(
               ),
           );
 
+          // The directory fleet is the primary provider. A fallback that wins
+          // after it fails is a signal worth logging, not a silent success.
+          let directoryMissed = false;
           for (const tier of order) {
             const candidates = tier.filter((provider) => provider.name !== args.exclude);
             if (!candidates.length) {
@@ -220,10 +223,19 @@ export class Providers extends Context.Service<Providers, ProvidersShape>()(
               candidates.map((provider) => probe(http, provider, args.type, args.id)),
             ).pipe((race) => withTimeout("tier", TIER_TIMEOUT_MS, race), Effect.option);
             if (Option.isSome(winner)) {
+              if (directoryMissed) {
+                yield* Effect.logWarning("vidsrc fleet answered nothing; using a fallback", {
+                  provider: winner.value.provider,
+                });
+              }
               yield* cache.set(key, winner.value.provider, STREAM_TTL_MS);
               return winner;
             }
+            if (tier === providers) {
+              directoryMissed = true;
+            }
           }
+          yield* Effect.logWarning("no provider answered", { type: args.type, id: args.id });
           return Option.none<Stream>();
         }).pipe(
           (run) => withTimeout(key, SELECT_TIMEOUT_MS, run),
