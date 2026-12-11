@@ -105,6 +105,12 @@ test("A4 an id opens a result with a stream link @live", async ({ page }) => {
   await expect(streamLink(page)).toHaveAttribute("href", /^https:\/\//);
 });
 
+test("VidSrc is the primary provider @live", async ({ page }) => {
+  await openMatrix(page);
+
+  expect(await providerOf(page)).toMatch(/vidsrc/);
+});
+
 test("A5 the id survives the dialog @live", async ({ page }) => {
   await open(page);
   await openMatrix(page);

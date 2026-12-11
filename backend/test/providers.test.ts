@@ -90,9 +90,10 @@ const select = (providers: ProvidersShape) => providers.selectStream({ type: "mo
 const hangExceptMirrorList: HttpShape["getText"] = (url) =>
   url === VIDFAST_DIRECTORY_URL ? Effect.fail(new HttpError({ url, status: 404 })) : Effect.never;
 
-// Status-only success for the stored directory host under test.
+// Status-only answers for the stored directory host under test.
 const statusOkForA: HttpShape["getOk"] = (url) =>
   url === embeds("https://a.test") ? Effect.void : Effect.fail(new HttpError({ url }));
+const statusFails: HttpShape["getOk"] = (url) => Effect.fail(new HttpError({ url }));
 
 describe("Providers", () => {
   it.effect("no stored list uses the live directory", () =>
@@ -200,6 +201,25 @@ describe("Providers", () => {
       const stream = Option.getOrThrow(yield* Fiber.join(fiber));
 
       assert.strictEqual(stream.provider, "a.test");
+    }),
+  );
+
+  it.effect("a dead directory host falls through to the static providers", () =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const h = yield* makeHarness;
+      h.routes.set(probeUrl(VIDLINK), VIDLINK_BODY);
+
+      const stream = Option.getOrThrow(
+        yield* withProviders(
+          h.getText,
+          select,
+          Option.some(storedFile(["https://a.test"], now)),
+          statusFails,
+        ),
+      );
+
+      assert.strictEqual(stream.provider, "vidlink.pro");
     }),
   );
 
