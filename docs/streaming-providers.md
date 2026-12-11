@@ -55,18 +55,19 @@ aggregator lists were used as evidence.
 
 ## Added to the fallback tier (2026-12-11)
 
-Three hosts answer an IMDb id and show a per-title signal. They need no TMDB
+Four hosts answer an IMDb id and show a per-title signal. They need no TMDB
 mapping and no path guesswork.
 
-| Provider  | Movie URL                               | TV URL                  | Signal                               |
-| --------- | --------------------------------------- | ----------------------- | ------------------------------------ |
-| Ythd      | `https://ythd.org/embed/movie/{id}`     | `.../embed/tv/{id}/1/1` | embed names `data-api="/vs_src.php?` |
-| Nontongo  | `https://nontongo.win/embed/movie/{id}` | `.../embed/tv/{id}/1/1` | title renders; bogus id answers 404  |
-| AutoEmbed | `https://autoembed.me/movie/imdb/{id}`  | `.../tv/imdb/{id}-1-1`  | player iframe; bogus id answers 404  |
+| Provider  | Movie URL                               | TV URL                     | Signal                                      |
+| --------- | --------------------------------------- | -------------------------- | ------------------------------------------- |
+| Ythd      | `https://ythd.org/embed/movie/{id}`     | `.../embed/tv/{id}/1/1`    | embed names `data-api="/vs_src.php?`        |
+| Nontongo  | `https://nontongo.win/embed/movie/{id}` | `.../embed/tv/{id}/1/1`    | title renders; bogus id answers 404         |
+| AutoEmbed | `https://autoembed.me/movie/imdb/{id}`  | `.../tv/imdb/{id}-1-1`     | player iframe; bogus id answers 404         |
+| 2Embed.cc | `https://www.2embed.cc/embed/{id}`      | `.../embedtv/{id}&s=1&e=1` | title names the show; bogus id gets a shell |
 
-All three answered 200 for `tt0133093` and `tt0903747`, and the two 404 checks
-above held. They sit in the second fallback tier beside Nxsha, 2Embed and
-VidCore.
+All four answered 200 for `tt0133093` and `tt0903747`. Nontongo and AutoEmbed
+answer 404 for a bogus id. They sit in the second fallback tier beside Nxsha,
+2Embed and VidCore.
 
 ## AutoEmbed's player servers (checked 2026-11-27)
 

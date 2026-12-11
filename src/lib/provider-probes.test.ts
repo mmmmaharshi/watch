@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   AUTOEMBED,
+  TWOEMBED_CC,
   VIDFAST,
   VIDLINK,
   VIDZEE,
@@ -61,6 +62,17 @@ test("AutoEmbed counts as alive only with its player iframe", () => {
   );
   expect(isAlive(AUTOEMBED, { status: 200, body: "<html>Media not found</html>" })).toBe(false);
   expect(isAlive(AUTOEMBED, { status: 404, body: "Media not found" })).toBe(false);
+});
+
+test("2Embed.cc counts as alive only when the title is named", () => {
+  expect(isAlive(TWOEMBED_CC, { status: 200, body: "<title>The Matrix (1999)</title>" })).toBe(
+    true,
+  );
+  expect(isAlive(TWOEMBED_CC, { status: 200, body: "<title>2Embed.cc - Player</title>" })).toBe(
+    false,
+  );
+  expect(isAlive(TWOEMBED_CC, { status: 200, body: "<title></title>" })).toBe(false);
+  expect(isAlive(TWOEMBED_CC, { status: 200, body: "<html>no title</html>" })).toBe(false);
 });
 
 test("VidFast counts as alive on 200, dead otherwise", () => {

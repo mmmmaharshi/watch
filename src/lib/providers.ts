@@ -143,6 +143,18 @@ export const AUTOEMBED: Provider = {
   alive: (body) => body.includes('id="player_iframe"'),
 };
 
+// 2Embed's other host. A real title puts its name in the page title; a bogus
+// id gets the generic "2Embed.cc - Player".
+export const TWOEMBED_CC: Provider = {
+  name: "2embed.cc",
+  baseUrl: "https://www.2embed.cc",
+  path: (type, id) => (type === "movie" ? `/embed/${id}` : `/embedtv/${id}&s=1&e=1`),
+  alive: (body) => {
+    const title = /<title>([^<]*)<\/title>/i.exec(body)?.[1]?.trim();
+    return title !== undefined && title !== "" && title !== "2Embed.cc - Player";
+  },
+};
+
 export const VIDFAST: Provider = {
   name: "vidfast.vc",
   baseUrl: "https://vidfast.vc",
@@ -298,6 +310,7 @@ export const PROVIDER_TIERS: ReadonlyArray<ReadonlyArray<ProviderSpec>> = [
     { provider: YTHD },
     { provider: NONTONGO },
     { provider: AUTOEMBED },
+    { provider: TWOEMBED_CC },
   ],
   [{ provider: VIDFAST, directory: { url: VIDFAST_DIRECTORY_URL, parse: parseMirrorOrigins } }],
 ];

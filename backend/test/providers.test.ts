@@ -10,6 +10,7 @@ import {
   NONTONGO,
   NXSHA,
   TWOEMBED,
+  TWOEMBED_CC,
   VIDCORE,
   VIDFAST,
   VIDFAST_DIRECTORY_URL,
@@ -321,6 +322,17 @@ describe("Providers", () => {
       const stream = Option.getOrThrow(yield* withProviders(h.getText, select));
 
       assert.strictEqual(stream.provider, "vidfast.vc");
+    }),
+  );
+
+  it.effect("2Embed.cc answers when the earlier providers fail", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness;
+      h.routes.set(probeUrl(TWOEMBED_CC), "<html><title>The Matrix (1999)</title></html>");
+
+      const stream = Option.getOrThrow(yield* withProviders(h.getText, select));
+
+      assert.strictEqual(stream.provider, "2embed.cc");
     }),
   );
 
@@ -731,6 +743,17 @@ describe("Providers rules", () => {
         `${provider.baseUrl}/embed/movie/tt0133093`,
       );
     }
+  });
+
+  it("2Embed.cc uses the embedtv query path for TV", () => {
+    assert.strictEqual(
+      buildEmbedUrl(TWOEMBED_CC, "movie", "tt0133093"),
+      "https://www.2embed.cc/embed/tt0133093",
+    );
+    assert.strictEqual(
+      buildEmbedUrl(TWOEMBED_CC, "tv", "tt0903747"),
+      "https://www.2embed.cc/embedtv/tt0903747&s=1&e=1",
+    );
   });
 
   it("AutoEmbed joins the TV season and episode", () => {

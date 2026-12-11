@@ -7,6 +7,7 @@ import {
   NONTONGO,
   NXSHA,
   TWOEMBED,
+  TWOEMBED_CC,
   VIDCORE,
   VIDFAST,
   VIDLINK,
@@ -55,6 +56,10 @@ const hiredRoutes = (): Array<[string, ProbeResponse]> => [
   [
     buildEmbedUrl(AUTOEMBED, "movie", PROBE_ID),
     { status: 200, body: '<iframe id="player_iframe"></iframe>' },
+  ],
+  [
+    buildEmbedUrl(TWOEMBED_CC, "movie", PROBE_ID),
+    { status: 200, body: "<title>The Matrix (1999)</title>" },
   ],
 ];
 
