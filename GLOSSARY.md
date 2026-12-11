@@ -12,7 +12,7 @@ The state of behaving exactly like the current app: same lookups, same results, 
 
 ## Provider
 
-A third-party embed host the app links to (`VidSrc`, `VidLink`, `VidZee`, `Nxsha`, `2Embed`, `VidCore`, `VidFast`). The app hosts nothing.
+A third-party embed host the app links to (`VidSrc`, `VidLink`, `VidZee`, `Nxsha`, `2Embed`, `VidCore`, `Ythd`, `Nontongo`, `AutoEmbed`, `VidFast`). The app hosts nothing.
 
 ## Directory
 

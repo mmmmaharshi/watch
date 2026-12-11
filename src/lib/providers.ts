@@ -116,6 +116,33 @@ export const VIDCORE: Provider = {
   path: plainEpisodePath,
 };
 
+// A VidSrc-style player: the embed page points at the same vs_src API.
+export const YTHD: Provider = {
+  name: "ythd.org",
+  baseUrl: "https://ythd.org",
+  path: firstEpisodePath,
+  // The player shell names its API; an error page does not.
+  alive: (body) => body.includes('data-api="/vs_src.php?'),
+};
+
+// Nontongo renders the title and answers 404 for a bogus id, so the status is
+// the whole check.
+export const NONTONGO: Provider = {
+  name: "nontongo.win",
+  baseUrl: "https://nontongo.win",
+  path: firstEpisodePath,
+};
+
+// An independent multi-source host. IMDb ids work for both kinds; TV joins the
+// season and episode with hyphens. A real title carries the player iframe, and
+// a bogus id answers 404.
+export const AUTOEMBED: Provider = {
+  name: "autoembed.me",
+  baseUrl: "https://autoembed.me",
+  path: (type, id) => (type === "movie" ? `/movie/imdb/${id}` : `/tv/imdb/${id}-1-1`),
+  alive: (body) => body.includes('id="player_iframe"'),
+};
+
 export const VIDFAST: Provider = {
   name: "vidfast.vc",
   baseUrl: "https://vidfast.vc",
@@ -264,6 +291,13 @@ export interface ProviderSpec {
 // Every tier is raced; the next runs only when the whole tier fails.
 export const PROVIDER_TIERS: ReadonlyArray<ReadonlyArray<ProviderSpec>> = [
   [{ provider: VIDLINK }, { provider: VIDZEE }],
-  [{ provider: NXSHA }, { provider: TWOEMBED }, { provider: VIDCORE }],
+  [
+    { provider: NXSHA },
+    { provider: TWOEMBED },
+    { provider: VIDCORE },
+    { provider: YTHD },
+    { provider: NONTONGO },
+    { provider: AUTOEMBED },
+  ],
   [{ provider: VIDFAST, directory: { url: VIDFAST_DIRECTORY_URL, parse: parseMirrorOrigins } }],
 ];

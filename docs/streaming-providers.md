@@ -53,6 +53,21 @@ aggregator lists were used as evidence.
 - **TV default:** for providers with required season/episode, the existing `1/1` convention from the
   VidFast fallback can be reused ([providers.ts](../src/lib/providers.ts)).
 
+## Added to the fallback tier (2026-12-11)
+
+Three hosts answer an IMDb id and show a per-title signal. They need no TMDB
+mapping and no path guesswork.
+
+| Provider  | Movie URL                               | TV URL                  | Signal                               |
+| --------- | --------------------------------------- | ----------------------- | ------------------------------------ |
+| Ythd      | `https://ythd.org/embed/movie/{id}`     | `.../embed/tv/{id}/1/1` | embed names `data-api="/vs_src.php?` |
+| Nontongo  | `https://nontongo.win/embed/movie/{id}` | `.../embed/tv/{id}/1/1` | title renders; bogus id answers 404  |
+| AutoEmbed | `https://autoembed.me/movie/imdb/{id}`  | `.../tv/imdb/{id}-1-1`  | player iframe; bogus id answers 404  |
+
+All three answered 200 for `tt0133093` and `tt0903747`, and the two 404 checks
+above held. They sit in the second fallback tier beside Nxsha, 2Embed and
+VidCore.
+
 ## AutoEmbed's player servers (checked 2026-11-27)
 
 Source: the player config in `watch-v2.autoembed.app`'s JS bundle

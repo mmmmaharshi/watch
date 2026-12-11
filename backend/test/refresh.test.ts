@@ -2,13 +2,16 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Option, Schedule } from "effect";
 import type { ProvidersFile } from "../../src/lib/providers";
 import {
+  AUTOEMBED,
   DIRECTORY_URL,
+  NONTONGO,
   NXSHA,
   TWOEMBED,
   VIDCORE,
   VIDFAST,
   VIDLINK,
   VIDZEE,
+  YTHD,
   buildEmbedUrl,
 } from "../../src/lib/providers";
 import { ROT_ALARM_MS } from "../../src/lib/provider-probes";
@@ -47,6 +50,12 @@ const hiredRoutes = (): Array<[string, ProbeResponse]> => [
   [buildEmbedUrl(NXSHA, "movie", PROBE_ID), { status: 200, body: "<html>nxsha</html>" }],
   [buildEmbedUrl(TWOEMBED, "movie", PROBE_ID), { status: 200, body: "<html>2embed</html>" }],
   [buildEmbedUrl(VIDCORE, "movie", PROBE_ID), { status: 200, body: "<html>vidcore</html>" }],
+  [buildEmbedUrl(YTHD, "movie", PROBE_ID), { status: 200, body: wiredEmbed }],
+  [buildEmbedUrl(NONTONGO, "movie", PROBE_ID), { status: 200, body: "<html>nontongo</html>" }],
+  [
+    buildEmbedUrl(AUTOEMBED, "movie", PROBE_ID),
+    { status: 200, body: '<iframe id="player_iframe"></iframe>' },
+  ],
 ];
 
 interface Harness {

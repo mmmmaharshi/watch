@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { VIDFAST, VIDLINK, VIDZEE, parseActiveDomains, parseMirrorOrigins } from "./providers";
+import {
+  AUTOEMBED,
+  VIDFAST,
+  VIDLINK,
+  VIDZEE,
+  YTHD,
+  parseActiveDomains,
+  parseMirrorOrigins,
+} from "./providers";
 import { buildProvidersJson, hasPlayerApi, hasSignedSrc, isAlive } from "./provider-probes";
 
 // Each test pins one probe signal from research/probe-26.md. A plain HTTP 200
@@ -37,6 +45,22 @@ test("VidZee counts as alive on 200 with a marker", () => {
   );
   expect(isAlive(VIDZEE, { status: 200, body: "<html>generic shell</html>" })).toBe(false);
   expect(isAlive(VIDZEE, { status: 500, body: "Internal Server Error" })).toBe(false);
+});
+
+test("Ythd counts as alive only with its player API hook", () => {
+  expect(
+    isAlive(YTHD, { status: 200, body: '<div data-api="/vs_src.php?type=movie&id=tt1">' }),
+  ).toBe(true);
+  expect(isAlive(YTHD, { status: 200, body: "<html>generic shell</html>" })).toBe(false);
+  expect(isAlive(YTHD, { status: 500, body: "" })).toBe(false);
+});
+
+test("AutoEmbed counts as alive only with its player iframe", () => {
+  expect(isAlive(AUTOEMBED, { status: 200, body: '<iframe id="player_iframe"></iframe>' })).toBe(
+    true,
+  );
+  expect(isAlive(AUTOEMBED, { status: 200, body: "<html>Media not found</html>" })).toBe(false);
+  expect(isAlive(AUTOEMBED, { status: 404, body: "Media not found" })).toBe(false);
 });
 
 test("VidFast counts as alive on 200, dead otherwise", () => {

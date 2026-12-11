@@ -5,7 +5,9 @@ import { Http, HttpError } from "../src/http";
 import type { HttpShape } from "../src/http";
 import { ProviderList } from "../src/provider-list";
 import {
+  AUTOEMBED,
   DIRECTORY_URL,
+  NONTONGO,
   NXSHA,
   TWOEMBED,
   VIDCORE,
@@ -13,6 +15,7 @@ import {
   VIDFAST_DIRECTORY_URL,
   VIDLINK,
   VIDZEE,
+  YTHD,
   buildEmbedUrl,
   parseActiveDomains,
   parseMirrorOrigins,
@@ -33,6 +36,9 @@ const embeds = (base: string, type: ContentType = "movie", id = "tt1") =>
   `${base}/embed/${type}/${id}`;
 const VIDLINK_BODY = "<html>tmdb vidlink</html>";
 const VIDZEE_BODY = "<html>tmdb vidzee</html>";
+const YTHD_BODY = '<html><div data-api="/vs_src.php?type=movie"></div></html>';
+const AUTOEMBED_BODY =
+  '<iframe id="player_iframe" src="https://player.autoembed.me/embed/movie/tt1"></iframe>';
 const probeUrl = (provider: Provider, type: ContentType = "movie", id = "tt1") =>
   buildEmbedUrl(provider, type, id);
 const valueTag = (url: string) => `<button data-val="${url}">copy</button>`;
@@ -270,6 +276,51 @@ describe("Providers", () => {
       const stream = Option.getOrThrow(yield* withProviders(h.getText, select));
 
       assert.strictEqual(stream.provider, "2embed.stream");
+    }),
+  );
+
+  it.effect("Ythd answers when the earlier providers fail", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness;
+      h.routes.set(probeUrl(YTHD), YTHD_BODY);
+
+      const stream = Option.getOrThrow(yield* withProviders(h.getText, select));
+
+      assert.strictEqual(stream.provider, "ythd.org");
+    }),
+  );
+
+  it.effect("Nontongo answers when the earlier providers fail", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness;
+      h.routes.set(probeUrl(NONTONGO), "<html><title>The Matrix</title></html>");
+
+      const stream = Option.getOrThrow(yield* withProviders(h.getText, select));
+
+      assert.strictEqual(stream.provider, "nontongo.win");
+    }),
+  );
+
+  it.effect("AutoEmbed answers when the earlier providers fail", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness;
+      h.routes.set(probeUrl(AUTOEMBED), AUTOEMBED_BODY);
+
+      const stream = Option.getOrThrow(yield* withProviders(h.getText, select));
+
+      assert.strictEqual(stream.provider, "autoembed.me");
+    }),
+  );
+
+  it.effect("AutoEmbed rejects a shell without its player", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness;
+      h.routes.set(probeUrl(AUTOEMBED), "<html>generic shell</html>");
+      h.routes.set(probeUrl(VIDFAST), "<html>");
+
+      const stream = Option.getOrThrow(yield* withProviders(h.getText, select));
+
+      assert.strictEqual(stream.provider, "vidfast.vc");
     }),
   );
 
@@ -666,6 +717,30 @@ describe("Providers rules", () => {
     assert.strictEqual(
       buildEmbedUrl(TWOEMBED, "movie", "tt0133093"),
       "https://2embed.stream/embed/movie/tt0133093",
+    );
+  });
+
+  it("Ythd and Nontongo use the first episode for TV", () => {
+    for (const provider of [YTHD, NONTONGO]) {
+      assert.strictEqual(
+        buildEmbedUrl(provider, "tv", "tt0903747"),
+        `${provider.baseUrl}/embed/tv/tt0903747/1/1`,
+      );
+      assert.strictEqual(
+        buildEmbedUrl(provider, "movie", "tt0133093"),
+        `${provider.baseUrl}/embed/movie/tt0133093`,
+      );
+    }
+  });
+
+  it("AutoEmbed joins the TV season and episode", () => {
+    assert.strictEqual(
+      buildEmbedUrl(AUTOEMBED, "movie", "tt0133093"),
+      "https://autoembed.me/movie/imdb/tt0133093",
+    );
+    assert.strictEqual(
+      buildEmbedUrl(AUTOEMBED, "tv", "tt0903747"),
+      "https://autoembed.me/tv/imdb/tt0903747-1-1",
     );
   });
 
