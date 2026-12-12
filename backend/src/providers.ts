@@ -2,6 +2,7 @@ import { Clock, Context, Effect, Layer, Option } from "effect";
 import { PROBE_TIMEOUT_MS } from "../../src/lib/provider-probes";
 import {
   DIRECTORY_URL,
+  FALLBACK_DOMAINS,
   PROVIDER_TIERS,
   buildEmbedUrl,
   parseActiveDomains,
@@ -40,6 +41,8 @@ export const SELECT_TIMEOUT_MS = 5000;
 const defaultAt = (baseUrl: string): Provider => ({
   name: new URL(baseUrl).host,
   baseUrl,
+  // VidSrc answers 403 to Worker egress; the user's browser can still load it.
+  allowForbidden: true,
 });
 
 // A listed mirror keeps its provider's own shape and alive check.
@@ -69,7 +72,7 @@ const fetchDirectoryDomains = (http: HttpShape) =>
 
 const probe = (http: HttpShape, provider: Provider, type: ContentType, id: string) => {
   const url = buildEmbedUrl(provider, type, id);
-  const { alive } = provider;
+  const { alive, allowForbidden } = provider;
   // A host with no body check is alive on a 2xx alone, so read the status and
   // drop the body. VidSrc player pages run to tens of KB and can take seconds;
   // reading them would lose the tier race to smaller pages.
@@ -80,7 +83,15 @@ const probe = (http: HttpShape, provider: Provider, type: ContentType, id: strin
           // A 2xx is not proof of a title: some hosts answer a not-found page with 200.
           Effect.filterOrFail(alive, () => new HttpError({ url })),
         );
-  return withTimeout(url, PROBE_TIMEOUT_MS, check).pipe(
+  const reachable = allowForbidden
+    ? check.pipe(
+        // A 403 from VidSrc is a Worker-egress block, not a dead link.
+        Effect.catchTag("HttpError", (error) =>
+          error.status === 403 ? Effect.void : Effect.fail(error),
+        ),
+      )
+    : check;
+  return withTimeout(url, PROBE_TIMEOUT_MS, reachable).pipe(
     Effect.as({ url, provider: provider.name }),
   );
 };
@@ -168,10 +179,9 @@ export class Providers extends Context.Service<Providers, ProvidersShape>()(
           return toProviders(live);
         }
 
-        // A stale list still names hosts; the per-request probe vets them.
-        return toProviders(
-          Option.isSome(stored) ? stored.value.providers.map((entry) => entry.baseUrl) : [],
-        );
+        // The directory answers 403 to Worker egress. Keep the known active
+        // mirrors so VidSrc stays primary; the per-request probe vets them.
+        return toProviders(FALLBACK_DOMAINS);
       });
 
       const selectStream = Effect.fnUntraced(function* (args: SelectStreamArgs) {

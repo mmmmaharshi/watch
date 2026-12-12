@@ -102,6 +102,17 @@ const statusOkForA: HttpShape["getOk"] = (url) =>
   url === embeds("https://a.test") ? Effect.void : Effect.fail(new HttpError({ url }));
 const statusFails: HttpShape["getOk"] = (url) => Effect.fail(new HttpError({ url }));
 
+// VidSrc blocks Worker egress, so its embed answers 403 while VidLink works.
+const blockedVidsrcText: HttpShape["getText"] = (url) => {
+  if (url === embeds("https://vidsrc.sh")) {
+    return Effect.fail(new HttpError({ url, status: 403 }));
+  }
+  if (url === probeUrl(VIDLINK)) {
+    return Effect.succeed(VIDLINK_BODY);
+  }
+  return Effect.fail(new HttpError({ url, status: 404 }));
+};
+
 describe("Providers", () => {
   it.effect("no stored list uses the live directory", () =>
     Effect.gen(function* () {
@@ -155,11 +166,20 @@ describe("Providers", () => {
     }),
   );
 
-  it.effect("a stale stored list answers when the directory is down", () =>
+  it.effect("a directory host that blocks the Worker with 403 still wins", () =>
+    Effect.gen(function* () {
+      const stream = Option.getOrThrow(yield* withProviders(blockedVidsrcText, select));
+
+      assert.strictEqual(stream.provider, "vidsrc.sh");
+    }),
+  );
+
+  it.effect("a stale stored list is ignored when the directory is down", () =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const h = yield* makeHarness;
       h.routes.set(embeds("https://stored.test"), "<html>");
+      h.routes.set(embeds("https://vidsrc.sh"), "<html>");
 
       const stream = Option.getOrThrow(
         yield* withProviders(
@@ -169,8 +189,10 @@ describe("Providers", () => {
         ),
       );
 
-      assert.strictEqual(stream.provider, "stored.test");
-      assert.ok((yield* Ref.get(h.requests)).includes(DIRECTORY_URL));
+      assert.strictEqual(stream.provider, "vidsrc.sh");
+      const requests = yield* Ref.get(h.requests);
+      assert.ok(requests.includes(DIRECTORY_URL));
+      assert.ok(!requests.includes(embeds("https://stored.test")));
     }),
   );
 

@@ -74,6 +74,23 @@ same generic page for a valid and a bogus ID. Videasy's player domain redirects
 to a host that does not resolve, and its `.xyz` shell answers "error" for both
 IDs. VidPlus answers 523. So this change adds no IMDb-to-TMDB lookup.
 
+## VidSrc blocks the Worker (checked 2026-12-12)
+
+`https://vidsrc.domains/` answers **403** to a Cloudflare Worker. So do the
+active mirrors `vidsrc.sh`, `vidsrc2.ru` and `vidsrc.ir`. The block is Worker
+egress, not a dead link: the same URLs answer 200 to a normal client.
+
+The app therefore:
+
+- keeps `FALLBACK_DOMAINS` as the primary tier when the directory is
+  unreachable;
+- accepts 403 for a directory host (`Provider.allowForbidden`) because the
+  user's browser is not on Worker egress;
+- ignores a stale stored list. An older writer put VidLink and VidZee in that
+  list, which demoted VidSrc from its own primary tier.
+
+A fresh stored list still wins. The cron cannot refresh while the 403 holds.
+
 ## AutoEmbed's player servers (checked 2026-11-27)
 
 Source: the player config in `watch-v2.autoembed.app`'s JS bundle

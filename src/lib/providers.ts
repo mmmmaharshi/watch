@@ -5,6 +5,11 @@ import type { ContentType } from "./types";
 // still answer 200 and get picked ahead of the live one.
 export const DIRECTORY_URL = "https://vidsrc.domains/";
 
+// The directory answers 403 to Cloudflare Worker egress. These are its active
+// mirrors as of 2026-12-12; every request still probes them, so a dead host
+// costs one failed probe rather than a bad redirect.
+export const FALLBACK_DOMAINS = ["https://vidsrc.sh", "https://vidsrc2.ru", "https://vidsrc.ir"];
+
 export interface Provider {
   readonly name: string;
   readonly baseUrl: string;
@@ -13,6 +18,9 @@ export interface Provider {
   // A 2xx is not proof of a title: some hosts answer a not-found page with 200.
   // When set, the body must also pass this check.
   readonly alive?: (body: string) => boolean;
+  // VidSrc blocks Cloudflare Worker egress with 403, but the user's browser
+  // can load the same URL. When set, the probe accepts 403 as reachable.
+  readonly allowForbidden?: boolean;
 }
 
 // One entry of the stored provider list. The cron writer and the app reader
