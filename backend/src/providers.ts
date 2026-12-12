@@ -3,11 +3,13 @@ import { PROBE_TIMEOUT_MS } from "../../src/lib/provider-probes";
 import {
   DIRECTORY_URL,
   FALLBACK_DOMAINS,
+  PROVIDERS_FILE_URL,
   PROVIDER_TIERS,
   buildEmbedUrl,
   parseActiveDomains,
+  parseProvidersFile,
 } from "../../src/lib/providers";
-import type { Provider, ProviderSpec } from "../../src/lib/providers";
+import type { Provider, ProviderSpec, ProvidersFile } from "../../src/lib/providers";
 import type { ContentType } from "../../src/lib/types";
 import { Cache } from "./cache";
 import { Http, HttpError } from "./http";
@@ -70,6 +72,18 @@ const fetchParsed = (http: HttpShape, url: string, parse: (html: string) => Arra
 const fetchDirectoryDomains = (http: HttpShape) =>
   fetchParsed(http, DIRECTORY_URL, parseActiveDomains);
 
+const loadProvidersFile = (http: HttpShape) =>
+  withTimeout(PROVIDERS_FILE_URL, LOAD_TIMEOUT_MS, http.getText(PROVIDERS_FILE_URL)).pipe(
+    Effect.map((text): Option.Option<ProvidersFile> => {
+      try {
+        return parseProvidersFile(JSON.parse(text) as unknown);
+      } catch {
+        return Option.none();
+      }
+    }),
+    Effect.orElseSucceed(() => Option.none<ProvidersFile>()),
+  );
+
 const probe = (http: HttpShape, provider: Provider, type: ContentType, id: string) => {
   const url = buildEmbedUrl(provider, type, id);
   const { alive, allowForbidden } = provider;
@@ -109,7 +123,8 @@ export interface ProvidersShape {
 
 // Cache holds strings, so a domain list travels newline-joined (URLs never
 // contain a newline).
-const DOMAINS_KEY = "providers:domains";
+// v2 drops a list cached before the committed-file fallback.
+const DOMAINS_KEY = "providers:domains:v2";
 const mirrorKey = (template: Provider) => `providers:mirror:${template.name}`;
 const streamKey = (type: ContentType, id: string) => `providers:stream:${type}:${id}`;
 
@@ -173,15 +188,32 @@ export class Providers extends Context.Service<Providers, ProvidersShape>()(
           }
         }
 
+        // The committed file is refreshed from the directory by a GitHub
+        // Action, which is not on Worker egress.
+        const file = yield* loadProvidersFile(http);
+        if (Option.isSome(file)) {
+          const bases = file.value.providers.map((entry) => entry.baseUrl);
+          const updatedAt = Date.parse(file.value.updatedAt);
+          const age = (yield* Clock.currentTimeMillis) - updatedAt;
+          if (!Number.isNaN(age) && age <= PROVIDERS_STALE_MS) {
+            yield* cache.set(DOMAINS_KEY, bases.join("\n"), PROVIDERS_TTL_MS);
+            return toProviders(bases);
+          }
+        }
+
         const live = yield* fetchDirectoryDomains(http);
         if (live.length) {
           yield* cache.set(DOMAINS_KEY, live.join("\n"), PROVIDERS_TTL_MS);
           return toProviders(live);
         }
 
-        // The directory answers 403 to Worker egress. Keep the known active
-        // mirrors so VidSrc stays primary; the per-request probe vets them.
-        return toProviders(FALLBACK_DOMAINS);
+        // The directory answers 403 to Worker egress. Use the last file, then
+        // the seed mirrors, so VidSrc stays primary; the probe vets each host.
+        return toProviders(
+          Option.isSome(file)
+            ? file.value.providers.map((entry) => entry.baseUrl)
+            : FALLBACK_DOMAINS,
+        );
       });
 
       const selectStream = Effect.fnUntraced(function* (args: SelectStreamArgs) {

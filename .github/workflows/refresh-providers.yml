@@ -1,0 +1,31 @@
+name: refresh-providers
+
+# vidsrc.domains answers 403 to Cloudflare Worker egress, so a GitHub runner
+# refreshes the committed list twice a week. The app serves the file itself.
+on:
+  schedule:
+    - cron: "0 5 * * 2,6"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-providers
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/refresh-providers.ts
+      - name: Commit providers.json when it changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git diff --quiet -- public/providers.json || (git add public/providers.json && git commit -m "chore(providers): refresh provider list" && git push)

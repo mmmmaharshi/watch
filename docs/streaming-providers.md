@@ -80,16 +80,26 @@ IDs. VidPlus answers 523. So this change adds no IMDb-to-TMDB lookup.
 active mirrors `vidsrc.sh`, `vidsrc2.ru` and `vidsrc.ir`. The block is Worker
 egress, not a dead link: the same URLs answer 200 to a normal client.
 
-The app therefore:
+The directory refresh therefore runs on a GitHub runner
+([`refresh-providers.yml`](../.github/workflows/refresh-providers.yml)).
+Twice a week it reads the directory, probes the hosts, writes
+[`public/providers.json`](../public/providers.json), and commits it. The app
+serves that file as a static asset, so the Worker does not fetch the directory
+to read the list.
 
-- keeps `FALLBACK_DOMAINS` as the primary tier when the directory is
-  unreachable;
-- accepts 403 for a directory host (`Provider.allowForbidden`) because the
-  user's browser is not on Worker egress;
-- ignores a stale stored list. An older writer put VidLink and VidZee in that
-  list, which demoted VidSrc from its own primary tier.
+Provider order in `loadProviders`:
 
-A fresh stored list still wins. The cron cannot refresh while the 403 holds.
+1. a fresh stored list in KV;
+2. a fresh committed `providers.json`;
+3. the live directory;
+4. the last committed `providers.json`;
+5. `FALLBACK_DOMAINS` (seed only).
+
+A stale stored list is ignored. An older writer put VidLink and VidZee in that
+list, which demoted VidSrc from its own primary tier. A directory host accepts
+403 (`Provider.allowForbidden`) because the user's browser is not on Worker
+egress. The Cloudflare cron cannot refresh while the 403 holds; the GitHub
+Action is the refresh path.
 
 ## AutoEmbed's player servers (checked 2026-11-27)
 

@@ -1,4 +1,5 @@
 import { Option } from "effect";
+import { SITE_URL } from "../consts";
 import type { ContentType } from "./types";
 
 // VidSrc rotates domains, and a stale hardcoded list fails badly: dead domains
@@ -9,6 +10,11 @@ export const DIRECTORY_URL = "https://vidsrc.domains/";
 // mirrors as of 2026-12-12; every request still probes them, so a dead host
 // costs one failed probe rather than a bad redirect.
 export const FALLBACK_DOMAINS = ["https://vidsrc.sh", "https://vidsrc2.ru", "https://vidsrc.ir"];
+
+// The refresh file: written by the GitHub Action, served as a static asset,
+// and read by the app. The Worker cannot fetch the directory itself (403).
+export const PROVIDERS_FILENAME = "providers.json";
+export const PROVIDERS_FILE_URL = `${SITE_URL}/${PROVIDERS_FILENAME}`;
 
 export interface Provider {
   readonly name: string;

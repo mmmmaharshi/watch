@@ -9,6 +9,7 @@ import {
   DIRECTORY_URL,
   NONTONGO,
   NXSHA,
+  PROVIDERS_FILE_URL,
   TWOEMBED,
   TWOEMBED_CC,
   VIDCORE,
@@ -163,6 +164,19 @@ describe("Providers", () => {
 
       assert.strictEqual(stream.provider, "live.test");
       assert.ok(!(yield* Ref.get(h.requests)).includes(embeds("https://stored.test")));
+    }),
+  );
+
+  it.effect("a fresh provider file answers when the directory is down", () =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const h = yield* makeHarness;
+      h.routes.set(PROVIDERS_FILE_URL, JSON.stringify(storedFile(["https://file.test"], now)));
+      h.routes.set(embeds("https://file.test"), "<html>");
+
+      const stream = Option.getOrThrow(yield* withProviders(h.getText, select));
+
+      assert.strictEqual(stream.provider, "file.test");
     }),
   );
 
