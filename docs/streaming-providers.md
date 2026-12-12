@@ -84,15 +84,15 @@ The directory refresh therefore runs on a GitHub runner
 ([`refresh-providers.yml`](../.github/workflows/refresh-providers.yml)).
 Twice a week it reads the directory, probes the hosts, writes
 [`public/providers.json`](../public/providers.json), and commits it. The app
-serves that file as a static asset, so the Worker does not fetch the directory
-to read the list.
+reads the file from raw GitHub, because a push made with the Actions token
+does not always trigger the deploy.
 
 Provider order in `loadProviders`:
 
 1. a fresh stored list in KV;
-2. a fresh committed `providers.json`;
+2. a fresh `providers.json` on raw GitHub;
 3. the live directory;
-4. the last committed `providers.json`;
+4. the last `providers.json` on raw GitHub;
 5. `FALLBACK_DOMAINS` (seed only).
 
 A stale stored list is ignored. An older writer put VidLink and VidZee in that
