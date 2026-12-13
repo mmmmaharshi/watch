@@ -98,7 +98,7 @@ function inputAttrs(invalid: boolean, describedBy: string) {
     "aria-describedby": describedBy,
   };
   if (invalid) {
-    return { ...attrs, "aria-invalid": "true", "data-invalid": "" };
+    return { ...attrs, "aria-invalid": "true" as const, "data-invalid": "" };
   }
   return attrs;
 }
